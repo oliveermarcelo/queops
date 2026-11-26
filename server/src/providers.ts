@@ -365,7 +365,7 @@ export async function providerTest(id: string, f: Fields): Promise<ProviderResul
       const falta = problemaNasCredenciais(creds);
       if (falta !== '') return { ok: false, message: falta };
 
-      const { opcoes, erro } = await amostraEnvia(creds);
+      const { opcoes, erro, resposta } = await amostraEnvia(creds);
       if (erro !== '') return { ok: false, message: erro };
 
       const cotaram = opcoes.filter((o) => o.erro === '' && o.preco > 0);
@@ -375,11 +375,21 @@ export async function providerTest(id: string, f: Fields): Promise<ProviderResul
          * que este teste pode dar: significa que a conta autentica mas não
          * cota esta rota. Dizer isso por extenso evita a conclusão errada de
          * que "a integração está pronta".
+         *
+         * E o que a ENVIA respondeu vem junto. Antes isso ia só para o log do
+         * servidor, que em hospedagem compartilhada exige SSH — justamente o
+         * que quem cuida da loja não tem à mão. Sem a resposta dela, a tela
+         * lista quatro causas possíveis e não diz qual é; com ela, o chamado
+         * para a Envia deixa de ser "não funciona" e passa a ser a frase que
+         * eles mesmos devolveram.
          */
+        const dito = String(resposta ?? '').trim();
         return {
           ok: false,
           message: 'O token foi aceito, mas nenhuma transportadora cotou de '
-            + `${creds.originCep} para São Paulo (1 kg). ${causasDeCotacaoVazia(creds)}`,
+            + `${creds.originCep} para São Paulo (1 kg). `
+            + (dito !== '' ? `A Envia respondeu: ${dito} ` : '')
+            + causasDeCotacaoVazia(creds),
         };
       }
 

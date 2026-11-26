@@ -402,13 +402,15 @@ export async function cotar(
   apenasServicos: string[] = [],
   ufDestino = '',
   cidadeDestino = '',
-): Promise<{ opcoes: OpcaoFrete[]; erro: string }> {
+  /** Rua, número e bairro do destino, quando se sabem. Ver `amostraDeServicos`. */
+  destinoCompleto: { street?: string; number?: string; district?: string } = {},
+): Promise<{ opcoes: OpcaoFrete[]; erro: string; resposta: string }> {
   const problema = problemaNasCredenciais(c);
-  if (problema !== '') return { opcoes: [], erro: problema };
+  if (problema !== '') return { opcoes: [], erro: problema, resposta: '' };
 
   const destino = String(cepDestino ?? '').replace(/\D/g, '');
-  if (destino.length !== 8) return { opcoes: [], erro: 'CEP de destino inválido.' };
-  if (itens.length === 0) return { opcoes: [], erro: 'Carrinho vazio.' };
+  if (destino.length !== 8) return { opcoes: [], erro: 'CEP de destino inválido.', resposta: '' };
+  if (itens.length === 0) return { opcoes: [], erro: 'Carrinho vazio.', resposta: '' };
 
   /*
    * A cotação acontece ANTES de existir endereço.
@@ -439,9 +441,9 @@ export async function cotar(
     destination: {
       name: 'Cliente',
       phone: c.originPhone,
-      street: 'Nao informado',
-      number: 'S/N',
-      district: 'Centro',
+      street: destinoCompleto.street || 'Nao informado',
+      number: destinoCompleto.number || 'S/N',
+      district: destinoCompleto.district || 'Centro',
       city: cidadeDestino || uf || 'Nao informado',
       state: uf,
       country: 'BR',
@@ -453,7 +455,7 @@ export async function cotar(
   };
 
   const { dados, erro } = await chamar(c, '/ship/rate/', corpo);
-  if (erro !== '') return { opcoes: [], erro };
+  if (erro !== '') return { opcoes: [], erro, resposta: '' };
 
   const todas = mapearOpcoes(listaDe(dados));
 
@@ -463,17 +465,75 @@ export async function cotar(
    * resposta crua é o que permite descobrir se veio mesmo vazia ou se veio com
    * um aviso que a loja não está lendo.
    */
+  let resposta = '';
   if (todas.length === 0) {
+    resposta = resumoDaResposta(dados);
     console.error(
       '[queops] Envia cotou ZERO transportadoras.',
       `origem ${c.originCep} → destino ${destino}.`,
       'resposta:', JSON.stringify(dados ?? null).slice(0, 600),
     );
   }
-  if (apenasServicos.length === 0) return { opcoes: todas, erro: '' };
+  if (apenasServicos.length === 0) return { opcoes: todas, erro: '', resposta };
 
   const marcados = new Set(apenasServicos.map((x) => x.toLowerCase()));
-  return { opcoes: todas.filter((o) => marcados.has(o.servico)), erro: '' };
+  return {
+    opcoes: todas.filter((o) => marcados.has(o.servico)),
+    erro: '',
+    resposta,
+  };
+}
+
+/**
+ * O que a Envia respondeu quando ninguém cotou, em uma linha legível.
+ *
+ * Ia só para o log do servidor — e log de servidor em hospedagem compartilhada
+ * exige SSH, que é exatamente o que quem cuida da loja não tem à mão. Sem isto,
+ * "nenhuma transportadora cotou" é um beco: a tela lista quatro causas
+ * possíveis e não diz qual é.
+ *
+ * Alguns formatos devolvem a explicação por transportadora — "sem cobertura
+ * para o CEP", "conta não habilitada" —, e é essa frase que resolve o chamado.
+ * Quando a resposta vem mesmo vazia, dizer "veio vazia" também é resposta:
+ * elimina o pedido e aponta para a conta.
+ */
+export function resumoDaResposta(dados: unknown): string {
+  const d = (dados ?? {}) as Record<string, unknown>;
+  const lista = Array.isArray(d.data) ? d.data : Array.isArray(dados) ? dados : [];
+
+  /*
+   * Erro por transportadora, quando existe. É o formato mais útil: diz o nome
+   * da transportadora e o motivo dela, e normalmente são motivos diferentes.
+   */
+  const motivos: string[] = [];
+  for (const item of lista) {
+    if (item === null || typeof item !== 'object') continue;
+    const o = item as Record<string, unknown>;
+    const quem = String(o.carrierDescription ?? o.carrier ?? '').trim();
+    const porque = String(o.message ?? o.error ?? o.description ?? '').trim();
+    if (porque !== '') motivos.push(quem === '' ? porque : `${quem}: ${porque}`);
+  }
+  if (motivos.length > 0) return motivos.slice(0, 4).join(' · ').slice(0, 400);
+
+  /*
+   * Sem erro por item: só o que for explicitamente erro.
+   *
+   * `meta` fica de fora de propósito. Na resposta da Envia ele é o nome do
+   * endpoint ("rate"), e não uma mensagem — lido como erro, a tela diria à
+   * lojista que a Envia respondeu "rate", que não quer dizer nada para
+   * ninguém.
+   */
+  for (const chave of ['error', 'errors', 'message'] as const) {
+    const bruto = d[chave];
+    if (bruto === null || bruto === undefined) continue;
+    const texto = typeof bruto === 'string'
+      ? bruto
+      : detalheDoErro(JSON.stringify({ [chave]: bruto }));
+    if (String(texto).trim() !== '') return String(texto).trim().slice(0, 400);
+  }
+
+  if (lista.length === 0) return 'a Envia respondeu com a lista vazia, sem nenhum motivo.';
+  return `a Envia devolveu ${lista.length} item(ns), nenhum com preço.`;
 }
 
 /**
@@ -486,7 +546,7 @@ export async function cotar(
  */
 export async function amostraDeServicos(
   c: EnviaCreds,
-): Promise<{ opcoes: OpcaoFrete[]; erro: string }> {
+): Promise<{ opcoes: OpcaoFrete[]; erro: string; resposta?: string }> {
   return await cotar(
     c,
     '01310100',
@@ -494,6 +554,20 @@ export async function amostraDeServicos(
     [],
     'SP',
     'Sao Paulo',
+    /*
+     * Destino COMPLETO e real (Av. Paulista 1578, Bela Vista).
+     *
+     * No checkout a loja só tem o CEP — rua e número do cliente só existem na
+     * última tela — e por isso a cotação manda "Nao informado" nesses campos.
+     * Para o cliente isso é inevitável; para o TESTE do painel é um ruído que
+     * custa caro: endereço incompleto é uma das quatro causas de cotação vazia
+     * na documentação da Envia, e enquanto ela estiver em jogo o teste não
+     * consegue responder se o problema é a conta ou o pedido.
+     *
+     * Com um endereço de verdade, zero transportadoras passa a significar uma
+     * coisa só.
+     */
+    { street: 'Avenida Paulista', number: '1578', district: 'Bela Vista' },
   );
 }
 

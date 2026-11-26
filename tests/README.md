@@ -190,6 +190,26 @@ derruba os outros, e a categoria gravada **não fica travada** contra o ERP: a
 arrumação em massa é um desempate provisório, e no dia em que o `categoryCode`
 certo chegar ele deve valer.
 
+### Quando ninguém cota, o que a Envia disse
+
+"Nenhuma transportadora cotou" era um beco sem saída: a tela listava quatro
+causas possíveis e não dizia qual. A resposta da Envia ia só para o log do
+servidor — e log em hospedagem compartilhada exige SSH, que é exatamente o que
+quem cuida da loja não tem à mão.
+
+Agora a frase da Envia vai para a tela. `resumoDaResposta` tem teste próprio
+para os quatro formatos que importam: erro por transportadora (o mais útil,
+porque os motivos costumam ser diferentes entre elas), erro geral no corpo,
+lista vazia de verdade, e itens sem preço. `meta` fica de fora de propósito —
+na resposta da Envia ele é o nome do endpoint ("rate"), e lido como erro a tela
+diria à lojista que a Envia respondeu "rate".
+
+A cotação de amostra do painel também passou a usar um endereço de destino
+COMPLETO e real. No checkout a loja só tem o CEP do cliente, e manda "Nao
+informado" em rua e número — inevitável ali, mas no teste é ruído que custa
+caro: endereço incompleto é uma das quatro causas, e enquanto ela estiver em
+jogo o teste não responde se o problema é a conta ou o pedido.
+
 ### A caixa da cotação
 
 A Envia cotava sempre numa caixa de 16 × 11 × 2 cm, o mínimo dos Correios,

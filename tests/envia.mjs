@@ -18,7 +18,7 @@
  */
 
 import { closePool, q } from '../server/src/db.ts';
-import { mapearOpcoes, credsFrom, problemaNasCredenciais, ehSandbox, detalheDoErro, pacoteDo, causasDeCotacaoVazia } from '../server/src/envia.ts';
+import { mapearOpcoes, credsFrom, problemaNasCredenciais, ehSandbox, detalheDoErro, pacoteDo, causasDeCotacaoVazia, resumoDaResposta } from '../server/src/envia.ts';
 import { dadosDaTransportadora } from '../server/src/pricing.ts';
 
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
@@ -176,6 +176,53 @@ ok(
     token: 't', boxLength: '30', boxWidth: '20', boxHeight: '15',
   }))),
   '1b · com caixa, a explicação diz qual caixa foi usada',
+);
+
+// --------------- 1c. zero transportadoras: o que a Envia disse ----
+
+/*
+ * "Nenhuma transportadora cotou" era um beco.
+ *
+ * A tela listava quatro causas possíveis e não dizia qual. A resposta da Envia
+ * ia só para o log do servidor — e log em hospedagem compartilhada exige SSH,
+ * que é exatamente o que quem cuida da loja não tem. Com a frase que eles
+ * devolveram na tela, o chamado deixa de ser "não funciona".
+ */
+let r = resumoDaResposta({ meta: 'rate', data: [] });
+ok(
+  /lista vazia/i.test(r),
+  '1c · lista vazia é dita como lista vazia — elimina o pedido e aponta para a conta',
+  r,
+);
+
+r = resumoDaResposta({
+  meta: 'rate',
+  data: [
+    { carrier: 'correios', carrierDescription: 'Correios', message: 'sem cobertura para o CEP' },
+    { carrier: 'jadlog', carrierDescription: 'Jadlog', message: 'conta nao habilitada' },
+  ],
+});
+ok(
+  /Correios: sem cobertura/.test(r) && /Jadlog: conta nao habilitada/.test(r),
+  '1c · erro POR TRANSPORTADORA sai nomeado — os motivos costumam ser diferentes',
+  r,
+);
+
+r = resumoDaResposta({ meta: 'rate', error: 'origin postal code not serviceable' });
+ok(
+  /not serviceable/i.test(r),
+  '1c · e o erro geral do corpo também',
+  r,
+);
+
+r = resumoDaResposta({
+  meta: 'rate',
+  data: [{ carrier: 'correios', carrierDescription: 'Correios', service: 'pac' }],
+});
+ok(
+  /nenhum com pre/i.test(r),
+  '1c · item sem preço e sem motivo vira uma constatação, não silêncio',
+  r,
 );
 
 // -------------------------- 2. o par não vaza para o ERP ----

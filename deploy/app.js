@@ -2562,6 +2562,7 @@ __export(envia_exports, {
   pacoteDo: () => pacoteDo,
   problemaNasCredenciais: () => problemaNasCredenciais,
   rastrear: () => rastrear,
+  resumoDaResposta: () => resumoDaResposta,
   servicosSelecionados: () => servicosSelecionados2
 });
 function credsFrom2(f) {
@@ -2742,12 +2743,12 @@ function mapearOpcoes2(lista) {
     };
   });
 }
-async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "", cidadeDestino = "") {
+async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "", cidadeDestino = "", destinoCompleto = {}) {
   const problema = problemaNasCredenciais(c);
-  if (problema !== "") return { opcoes: [], erro: problema };
+  if (problema !== "") return { opcoes: [], erro: problema, resposta: "" };
   const destino = String(cepDestino ?? "").replace(/\D/g, "");
-  if (destino.length !== 8) return { opcoes: [], erro: "CEP de destino inv\xE1lido." };
-  if (itens.length === 0) return { opcoes: [], erro: "Carrinho vazio." };
+  if (destino.length !== 8) return { opcoes: [], erro: "CEP de destino inv\xE1lido.", resposta: "" };
+  if (itens.length === 0) return { opcoes: [], erro: "Carrinho vazio.", resposta: "" };
   const uf = String(ufDestino ?? "").toUpperCase().slice(0, 2);
   const corpo = {
     /*
@@ -2764,9 +2765,9 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
     destination: {
       name: "Cliente",
       phone: c.originPhone,
-      street: "Nao informado",
-      number: "S/N",
-      district: "Centro",
+      street: destinoCompleto.street || "Nao informado",
+      number: destinoCompleto.number || "S/N",
+      district: destinoCompleto.district || "Centro",
       city: cidadeDestino || uf || "Nao informado",
       state: uf,
       country: "BR",
@@ -2777,9 +2778,11 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
     settings: { currency: "BRL" }
   };
   const { dados, erro } = await chamar(c, "/ship/rate/", corpo);
-  if (erro !== "") return { opcoes: [], erro };
+  if (erro !== "") return { opcoes: [], erro, resposta: "" };
   const todas = mapearOpcoes2(listaDe(dados));
+  let resposta = "";
   if (todas.length === 0) {
+    resposta = resumoDaResposta(dados);
     console.error(
       "[queops] Envia cotou ZERO transportadoras.",
       `origem ${c.originCep} \u2192 destino ${destino}.`,
@@ -2787,9 +2790,34 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
       JSON.stringify(dados ?? null).slice(0, 600)
     );
   }
-  if (apenasServicos.length === 0) return { opcoes: todas, erro: "" };
+  if (apenasServicos.length === 0) return { opcoes: todas, erro: "", resposta };
   const marcados = new Set(apenasServicos.map((x) => x.toLowerCase()));
-  return { opcoes: todas.filter((o) => marcados.has(o.servico)), erro: "" };
+  return {
+    opcoes: todas.filter((o) => marcados.has(o.servico)),
+    erro: "",
+    resposta
+  };
+}
+function resumoDaResposta(dados) {
+  const d = dados ?? {};
+  const lista = Array.isArray(d.data) ? d.data : Array.isArray(dados) ? dados : [];
+  const motivos = [];
+  for (const item of lista) {
+    if (item === null || typeof item !== "object") continue;
+    const o = item;
+    const quem = String(o.carrierDescription ?? o.carrier ?? "").trim();
+    const porque = String(o.message ?? o.error ?? o.description ?? "").trim();
+    if (porque !== "") motivos.push(quem === "" ? porque : `${quem}: ${porque}`);
+  }
+  if (motivos.length > 0) return motivos.slice(0, 4).join(" \xB7 ").slice(0, 400);
+  for (const chave of ["error", "errors", "message"]) {
+    const bruto = d[chave];
+    if (bruto === null || bruto === void 0) continue;
+    const texto = typeof bruto === "string" ? bruto : detalheDoErro2(JSON.stringify({ [chave]: bruto }));
+    if (String(texto).trim() !== "") return String(texto).trim().slice(0, 400);
+  }
+  if (lista.length === 0) return "a Envia respondeu com a lista vazia, sem nenhum motivo.";
+  return `a Envia devolveu ${lista.length} item(ns), nenhum com pre\xE7o.`;
 }
 async function amostraDeServicos2(c) {
   return await cotar2(
@@ -2798,7 +2826,21 @@ async function amostraDeServicos2(c) {
     [{ id: "amostra", pesoGramas: 1e3, precoUnitario: 100, quantidade: 1 }],
     [],
     "SP",
-    "Sao Paulo"
+    "Sao Paulo",
+    /*
+     * Destino COMPLETO e real (Av. Paulista 1578, Bela Vista).
+     *
+     * No checkout a loja só tem o CEP — rua e número do cliente só existem na
+     * última tela — e por isso a cotação manda "Nao informado" nesses campos.
+     * Para o cliente isso é inevitável; para o TESTE do painel é um ruído que
+     * custa caro: endereço incompleto é uma das quatro causas de cotação vazia
+     * na documentação da Envia, e enquanto ela estiver em jogo o teste não
+     * consegue responder se o problema é a conta ou o pedido.
+     *
+     * Com um endereço de verdade, zero transportadoras passa a significar uma
+     * coisa só.
+     */
+    { street: "Avenida Paulista", number: "1578", district: "Bela Vista" }
   );
 }
 function causasDeCotacaoVazia(c) {
@@ -2905,6 +2947,7 @@ var init_envia = __esm({
     __name(listaDe, "listaDe");
     __name(mapearOpcoes2, "mapearOpcoes");
     __name(cotar2, "cotar");
+    __name(resumoDaResposta, "resumoDaResposta");
     __name(amostraDeServicos2, "amostraDeServicos");
     __name(causasDeCotacaoVazia, "causasDeCotacaoVazia");
     SEM_ETIQUETA = {
@@ -3381,13 +3424,14 @@ async function providerTest(id, f) {
       const creds = enviaCreds(f);
       const falta = problemaNasCredenciais2(creds);
       if (falta !== "") return { ok: false, message: falta };
-      const { opcoes, erro } = await amostraEnvia(creds);
+      const { opcoes, erro, resposta } = await amostraEnvia(creds);
       if (erro !== "") return { ok: false, message: erro };
       const cotaram = opcoes.filter((o) => o.erro === "" && o.preco > 0);
       if (cotaram.length === 0) {
+        const dito = String(resposta ?? "").trim();
         return {
           ok: false,
-          message: `O token foi aceito, mas nenhuma transportadora cotou de ${creds.originCep} para S\xE3o Paulo (1 kg). ${causasDeCotacaoVazia2(creds)}`
+          message: `O token foi aceito, mas nenhuma transportadora cotou de ${creds.originCep} para S\xE3o Paulo (1 kg). ` + (dito !== "" ? `A Envia respondeu: ${dito} ` : "") + causasDeCotacaoVazia2(creds)
         };
       }
       const amostra = cotaram.slice(0, 4).map((o) => `${o.nome} R$ ${o.preco.toFixed(2).replace(".", ",")}`).join(" \xB7 ");
