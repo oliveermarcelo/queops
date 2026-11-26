@@ -471,15 +471,21 @@ export async function cotar(
    * com as transportadoras escolhidas, N é o que a lojista realmente vende,
    * não o catálogo inteiro do Brasil.
    */
-  const transportadoras = apenasServicos.length > 0
-    ? transportadorasDosServicos(apenasServicos)
-    : await transportadorasDoPais(c);
+  let avisoDaDescoberta = '';
+  let transportadoras: string[];
+  if (apenasServicos.length > 0) {
+    transportadoras = transportadorasDosServicos(apenasServicos);
+  } else {
+    const d = await transportadorasDoPais(c);
+    transportadoras = d.lista;
+    if (d.erro !== '') avisoDaDescoberta = d.erro;
+  }
 
   if (transportadoras.length === 0) {
     return {
       opcoes: [],
       erro: '',
-      resposta: 'não foi possível descobrir quais transportadoras a conta opera no Brasil.',
+      resposta: 'não há transportadora nenhuma para perguntar.',
     };
   }
 
@@ -512,7 +518,10 @@ export async function cotar(
 
   let resposta = '';
   if (comPreco.length === 0) {
-    resposta = problemas.slice(0, 4).join(' · ').slice(0, 500);
+    resposta = [
+      avisoDaDescoberta,
+      problemas.slice(0, 4).join(' · '),
+    ].filter((x) => x !== '').join(' Perguntei assim mesmo, e: ').slice(0, 700);
     console.error(
       '[queops] Envia cotou ZERO transportadoras.',
       `origem ${c.originCep} → destino ${destino}.`,
@@ -561,10 +570,78 @@ export function transportadorasDosServicos(servicos: string[]): string[] {
 const VALIDADE_DO_CACHE = 6 * 60 * 60 * 1000;
 let cacheDeTransportadoras: { quando: number; ambiente: string; lista: string[] } | null = null;
 
+export interface TransportadorasDescobertas {
+  lista: string[];
+  /** Vazio quando a descoberta funcionou. Preenchido, explica o que houve. */
+  erro: string;
+  /** Verdadeiro quando a lista é a de reserva, e não a da conta. */
+  reserva: boolean;
+}
+
+/*
+ * Lista de RESERVA: as transportadoras que a Envia documenta operar no Brasil.
+ *
+ * Existe porque desistir é pior. Quando a API de consultas não responde — e
+ * ela não respondeu na primeira loja que tentou —, perguntar a estas dez dá
+ * respostas de verdade: as que a conta tem cotam, e as que não tem devolvem o
+ * motivo, nomeadas. Melhor que uma tela dizendo "não consegui descobrir".
+ *
+ * Os códigos são deduzidos dos nomes da documentação, porque ela não publica
+ * os códigos. Um código errado simplesmente erra para aquela transportadora, e
+ * o erro dela aparece na tela — que é como vamos descobrir o certo.
+ */
+const RESERVA_BR = [
+  'correios', 'jadlog', 'loggi', 'buslog', 'jtexpress',
+  'totalexpress', 'shippify', 'dhl', 'fedex', 'ups',
+];
+
+/**
+ * Os códigos de transportadora dentro da resposta da API de consultas.
+ *
+ * `null` quando o corpo não é JSON. Separado da chamada de rede para poder ser
+ * testado: é aqui que mora a parte que quebra quando a Envia muda o formato, e
+ * um teste que depende da internet não roda.
+ *
+ * Três formatos aceitos de propósito. A documentação mostra `{ data: [...] }`,
+ * mas a mesma página se contradiz em outros pontos, e cobrir uma lista no topo
+ * ou sob `carriers` custa uma linha. Escolher só um formato e errar significa
+ * cair na lista de reserva sem necessidade.
+ */
+export function codigosDeTransportadoras(corpo: string): string[] | null {
+  let bruto: unknown;
+  try {
+    bruto = JSON.parse(String(corpo ?? ''));
+  } catch {
+    return null;
+  }
+
+  const d = (bruto ?? {}) as Record<string, unknown>;
+  const itens = Array.isArray(bruto) ? bruto
+    : Array.isArray(d.data) ? d.data
+      : Array.isArray(d.carriers) ? d.carriers
+        : [];
+
+  return [...new Set(
+    itens
+      .map((x) => {
+        const o = (x ?? {}) as Record<string, unknown>;
+        /*
+         * `carrier` primeiro, `name` depois.
+         *
+         * A referência diz que o identificador é `name`; o exemplo da mesma
+         * página mostra `{"carrier":"dhl","name":"DHL"}`, e os exemplos de
+         * cotação usam o minúsculo. Na dúvida vale o que parece código.
+         */
+        return String(o.carrier ?? o.name ?? '').trim().toLowerCase().replace(/\s+/g, '');
+      })
+      .filter((x) => x !== ''),
+  )];
+}
+
 export async function transportadorasDoPais(
   c: EnviaCreds,
   pais = 'BR',
-): Promise<string[]> {
+): Promise<TransportadorasDescobertas> {
   const ambiente = ehSandbox(c) ? 'sandbox' : 'production';
   const agora = Date.now();
   if (
@@ -573,8 +650,13 @@ export async function transportadorasDoPais(
     && agora - cacheDeTransportadoras.quando < VALIDADE_DO_CACHE
     && cacheDeTransportadoras.lista.length > 0
   ) {
-    return cacheDeTransportadoras.lista;
+    return { lista: cacheDeTransportadoras.lista, erro: '', reserva: false };
   }
+
+  const comReserva = (erro: string): TransportadorasDescobertas => {
+    console.error(`[queops] Envia: ${erro} Usando a lista de reserva.`);
+    return { lista: RESERVA_BR, erro, reserva: true };
+  };
 
   const r = await httpCall(
     'GET',
@@ -585,28 +667,24 @@ export async function transportadorasDoPais(
   );
 
   if (!r.ok) {
-    console.error(
-      `[queops] Envia: não consegui listar as transportadoras de ${pais} (HTTP ${r.status}):`,
-      String(r.body ?? '').slice(0, 400),
+    const detalhe = detalheDoErro(r.body) || r.error || '';
+    return comReserva(
+      `a consulta de transportadoras (${baseConsultas(c)}/carrier) respondeu HTTP ${r.status}`
+      + (detalhe !== '' ? `: ${detalhe.slice(0, 200)}` : '.'),
     );
-    return [];
   }
 
-  let lista: string[] = [];
-  try {
-    const d = JSON.parse(r.body) as Record<string, unknown>;
-    const itens = Array.isArray(d.data) ? d.data : [];
-    lista = [...new Set(
-      itens
-        .map((x) => String((x as Record<string, unknown>)?.carrier ?? '').trim().toLowerCase())
-        .filter((x) => x !== ''),
-    )];
-  } catch {
-    return [];
+  const lista = codigosDeTransportadoras(r.body);
+  if (lista === null) {
+    return comReserva('a consulta de transportadoras devolveu algo que não é JSON.');
   }
 
-  if (lista.length > 0) cacheDeTransportadoras = { quando: agora, ambiente, lista };
-  return lista;
+  if (lista.length === 0) {
+    return comReserva(`a consulta de transportadoras devolveu nenhuma para ${pais}.`);
+  }
+
+  cacheDeTransportadoras = { quando: agora, ambiente, lista };
+  return { lista, erro: '', reserva: false };
 }
 
 /** Esquece o cache. Para o teste, e para quando a lojista troca o token. */

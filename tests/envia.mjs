@@ -18,7 +18,7 @@
  */
 
 import { closePool, q } from '../server/src/db.ts';
-import { mapearOpcoes, credsFrom, problemaNasCredenciais, ehSandbox, detalheDoErro, pacoteDo, causasDeCotacaoVazia, resumoDaResposta, transportadorasDosServicos } from '../server/src/envia.ts';
+import { mapearOpcoes, credsFrom, problemaNasCredenciais, ehSandbox, detalheDoErro, pacoteDo, causasDeCotacaoVazia, resumoDaResposta, transportadorasDosServicos, codigosDeTransportadoras } from '../server/src/envia.ts';
 import { dadosDaTransportadora } from '../server/src/pricing.ts';
 
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
@@ -258,6 +258,44 @@ ok(
   transportadorasDosServicos(['', '  ', '|pac']).length === 0,
   '1d · lixo na lista não vira uma chamada para "" ',
   JSON.stringify(transportadorasDosServicos(['', '  ', '|pac'])),
+);
+
+// ------- 1e. descobrir as transportadoras, e não desistir quando falha ----
+
+/*
+ * Os códigos das transportadoras não estão na documentação: a referência diz
+ * que o valor certo é o que a API de consultas devolve. Só que ela pode não
+ * responder — e foi o que aconteceu na primeira loja que tentou.
+ *
+ * Desistir ali é o pior resultado possível: a tela dizia "não consegui
+ * descobrir" e a integração parava. Perguntar à lista de reserva dá respostas
+ * de verdade — as que a conta tem cotam, e as que não tem devolvem o motivo,
+ * nomeadas.
+ */
+ok(
+  JSON.stringify(codigosDeTransportadoras(
+    JSON.stringify({ data: [{ carrier: 'correios', name: 'Correios' }, { carrier: 'jadlog', name: 'Jadlog' }] }),
+  )) === JSON.stringify(['correios', 'jadlog']),
+  '1e · lê os códigos no formato que a documentação mostra',
+);
+ok(
+  JSON.stringify(codigosDeTransportadoras(JSON.stringify([{ carrier: 'loggi' }])))
+    === JSON.stringify(['loggi']),
+  '1e · e com a lista no topo — a documentação se contradiz no formato',
+);
+ok(
+  JSON.stringify(codigosDeTransportadoras(JSON.stringify({ carriers: [{ name: 'Total Express' }] })))
+    === JSON.stringify(['totalexpress']),
+  '1e · sem o campo carrier, usa o nome sem espaço',
+  JSON.stringify(codigosDeTransportadoras(JSON.stringify({ carriers: [{ name: 'Total Express' }] }))),
+);
+ok(
+  codigosDeTransportadoras('<html>erro</html>') === null,
+  '1e · corpo que não é JSON devolve null, para o chamador cair na reserva',
+);
+ok(
+  codigosDeTransportadoras(JSON.stringify({ data: [] })).length === 0,
+  '1e · lista vazia é lista vazia, e não um erro de leitura',
 );
 
 // -------------------------- 2. o par não vaza para o ERP ----

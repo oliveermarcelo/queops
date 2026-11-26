@@ -209,6 +209,22 @@ O que a lista marcada no painel decide agora é QUANTAS chamadas o checkout
 faz. `transportadorasDosServicos` tem teste próprio porque é ela que colapsa
 PAC e SEDEX numa chamada só — são o mesmo transportador.
 
+### Quando a descoberta falha, não desistir
+
+A API de consultas pode não responder — e não respondeu na primeira loja que
+tentou. Desistir ali é o pior resultado: a tela dizia "não consegui descobrir
+quais transportadoras a conta opera" e a integração parava, sem nenhuma
+informação nova.
+
+Agora cai numa lista de reserva com as dez que a Envia documenta operar no
+Brasil, e pergunta a todas. As que a conta tem cotam; as que não tem devolvem
+o motivo, nomeadas. Um código errado na reserva erra só para aquela
+transportadora, e o erro dela aparece na tela — que é como se descobre o certo.
+
+O motivo da falha da descoberta sobe junto na mensagem. `codigosDeTransportadoras`
+é testada à parte, porque é a parte que quebra quando a Envia muda o formato e
+um teste que depende da internet não roda.
+
 ### Quando ninguém cota, o que a Envia disse
 
 "Nenhuma transportadora cotou" era um beco sem saída: a tela listava quatro

@@ -2553,6 +2553,7 @@ __export(envia_exports, {
   amostraDeServicos: () => amostraDeServicos2,
   cancelarEnvio: () => cancelarEnvio,
   causasDeCotacaoVazia: () => causasDeCotacaoVazia,
+  codigosDeTransportadoras: () => codigosDeTransportadoras,
   cotar: () => cotar2,
   credsFrom: () => credsFrom2,
   detalheDoErro: () => detalheDoErro2,
@@ -2782,12 +2783,20 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
     packages: [pacoteDo(itens, c)],
     settings: { currency: "BRL" }
   };
-  const transportadoras = apenasServicos.length > 0 ? transportadorasDosServicos(apenasServicos) : await transportadorasDoPais(c);
+  let avisoDaDescoberta = "";
+  let transportadoras;
+  if (apenasServicos.length > 0) {
+    transportadoras = transportadorasDosServicos(apenasServicos);
+  } else {
+    const d = await transportadorasDoPais(c);
+    transportadoras = d.lista;
+    if (d.erro !== "") avisoDaDescoberta = d.erro;
+  }
   if (transportadoras.length === 0) {
     return {
       opcoes: [],
       erro: "",
-      resposta: "n\xE3o foi poss\xEDvel descobrir quais transportadoras a conta opera no Brasil."
+      resposta: "n\xE3o h\xE1 transportadora nenhuma para perguntar."
     };
   }
   const respostas = await Promise.all(transportadoras.map(async (carrier) => {
@@ -2814,7 +2823,10 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
   }
   let resposta = "";
   if (comPreco.length === 0) {
-    resposta = problemas.slice(0, 4).join(" \xB7 ").slice(0, 500);
+    resposta = [
+      avisoDaDescoberta,
+      problemas.slice(0, 4).join(" \xB7 ")
+    ].filter((x) => x !== "").join(" Perguntei assim mesmo, e: ").slice(0, 700);
     console.error(
       "[queops] Envia cotou ZERO transportadoras.",
       `origem ${c.originCep} \u2192 destino ${destino}.`,
@@ -2836,12 +2848,32 @@ function transportadorasDosServicos(servicos) {
     servicos.map((x) => String(x ?? "").split("|")[0].trim().toLowerCase()).filter((x) => x !== "")
   )];
 }
+function codigosDeTransportadoras(corpo) {
+  let bruto;
+  try {
+    bruto = JSON.parse(String(corpo ?? ""));
+  } catch {
+    return null;
+  }
+  const d = bruto ?? {};
+  const itens = Array.isArray(bruto) ? bruto : Array.isArray(d.data) ? d.data : Array.isArray(d.carriers) ? d.carriers : [];
+  return [...new Set(
+    itens.map((x) => {
+      const o = x ?? {};
+      return String(o.carrier ?? o.name ?? "").trim().toLowerCase().replace(/\s+/g, "");
+    }).filter((x) => x !== "")
+  )];
+}
 async function transportadorasDoPais(c, pais = "BR") {
   const ambiente2 = ehSandbox(c) ? "sandbox" : "production";
   const agora = Date.now();
   if (cacheDeTransportadoras !== null && cacheDeTransportadoras.ambiente === ambiente2 && agora - cacheDeTransportadoras.quando < VALIDADE_DO_CACHE && cacheDeTransportadoras.lista.length > 0) {
-    return cacheDeTransportadoras.lista;
+    return { lista: cacheDeTransportadoras.lista, erro: "", reserva: false };
   }
+  const comReserva = /* @__PURE__ */ __name((erro) => {
+    console.error(`[queops] Envia: ${erro} Usando a lista de reserva.`);
+    return { lista: RESERVA_BR, erro, reserva: true };
+  }, "comReserva");
   const r = await httpCall(
     "GET",
     `${baseConsultas(c)}/carrier?country_code=${encodeURIComponent(pais)}`,
@@ -2850,24 +2882,20 @@ async function transportadorasDoPais(c, pais = "BR") {
     15e3
   );
   if (!r.ok) {
-    console.error(
-      `[queops] Envia: n\xE3o consegui listar as transportadoras de ${pais} (HTTP ${r.status}):`,
-      String(r.body ?? "").slice(0, 400)
+    const detalhe = detalheDoErro2(r.body) || r.error || "";
+    return comReserva(
+      `a consulta de transportadoras (${baseConsultas(c)}/carrier) respondeu HTTP ${r.status}` + (detalhe !== "" ? `: ${detalhe.slice(0, 200)}` : ".")
     );
-    return [];
   }
-  let lista = [];
-  try {
-    const d = JSON.parse(r.body);
-    const itens = Array.isArray(d.data) ? d.data : [];
-    lista = [...new Set(
-      itens.map((x) => String(x?.carrier ?? "").trim().toLowerCase()).filter((x) => x !== "")
-    )];
-  } catch {
-    return [];
+  const lista = codigosDeTransportadoras(r.body);
+  if (lista === null) {
+    return comReserva("a consulta de transportadoras devolveu algo que n\xE3o \xE9 JSON.");
   }
-  if (lista.length > 0) cacheDeTransportadoras = { quando: agora, ambiente: ambiente2, lista };
-  return lista;
+  if (lista.length === 0) {
+    return comReserva(`a consulta de transportadoras devolveu nenhuma para ${pais}.`);
+  }
+  cacheDeTransportadoras = { quando: agora, ambiente: ambiente2, lista };
+  return { lista, erro: "", reserva: false };
 }
 function esquecerTransportadoras() {
   cacheDeTransportadoras = null;
@@ -2996,7 +3024,7 @@ async function rastrear(c, codigo) {
   })).filter((e) => e.descricao !== "");
   return { eventos, erro: "" };
 }
-var MIN_COMPRIMENTO2, MIN_LARGURA2, MIN_ALTURA2, MIN_PESO_GRAMAS2, VALIDADE_DO_CACHE, cacheDeTransportadoras, SEM_ETIQUETA;
+var MIN_COMPRIMENTO2, MIN_LARGURA2, MIN_ALTURA2, MIN_PESO_GRAMAS2, VALIDADE_DO_CACHE, cacheDeTransportadoras, RESERVA_BR, SEM_ETIQUETA;
 var init_envia = __esm({
   "server/src/envia.ts"() {
     "use strict";
@@ -3025,6 +3053,19 @@ var init_envia = __esm({
     __name(transportadorasDosServicos, "transportadorasDosServicos");
     VALIDADE_DO_CACHE = 6 * 60 * 60 * 1e3;
     cacheDeTransportadoras = null;
+    RESERVA_BR = [
+      "correios",
+      "jadlog",
+      "loggi",
+      "buslog",
+      "jtexpress",
+      "totalexpress",
+      "shippify",
+      "dhl",
+      "fedex",
+      "ups"
+    ];
+    __name(codigosDeTransportadoras, "codigosDeTransportadoras");
     __name(transportadorasDoPais, "transportadorasDoPais");
     __name(esquecerTransportadoras, "esquecerTransportadoras");
     __name(resumoDaResposta, "resumoDaResposta");
