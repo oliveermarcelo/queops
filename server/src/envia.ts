@@ -106,6 +106,11 @@ function base(c: EnviaCreds): string {
   return ehSandbox(c) ? 'https://api-test.envia.com' : 'https://api.envia.com';
 }
 
+/** A API de consultas é outro host, e também é por ambiente. */
+function baseConsultas(c: EnviaCreds): string {
+  return ehSandbox(c) ? 'https://queries.test.envia.com' : 'https://queries.envia.com';
+}
+
 /** Serviços marcados no painel, como lista de `transportadora|servico`. */
 export function servicosSelecionados(c: EnviaCreds): string[] {
   return c.services
@@ -450,30 +455,72 @@ export async function cotar(
       postalCode: destino,
     },
     packages: [pacoteDo(itens, c)],
-    shipment: { type: 1 },
     settings: { currency: 'BRL' },
   };
 
-  const { dados, erro } = await chamar(c, '/ship/rate/', corpo);
-  if (erro !== '') return { opcoes: [], erro, resposta: '' };
+  /*
+   * UMA REQUISIÇÃO POR TRANSPORTADORA.
+   *
+   * A Envia EXIGE `shipment.carrier` na cotação — sem ele responde
+   * "Required property missing: carrier". Não existe forma documentada de
+   * pedir todas de uma vez; o próprio guia deles manda "submeter uma
+   * transportadora por requisição".
+   *
+   * Isso tem custo: o checkout passa a fazer N chamadas em vez de uma. Por
+   * isso elas vão em paralelo, e por isso a lista marcada no painel importa —
+   * com as transportadoras escolhidas, N é o que a lojista realmente vende,
+   * não o catálogo inteiro do Brasil.
+   */
+  const transportadoras = apenasServicos.length > 0
+    ? transportadorasDosServicos(apenasServicos)
+    : await transportadorasDoPais(c);
 
-  const todas = mapearOpcoes(listaDe(dados));
+  if (transportadoras.length === 0) {
+    return {
+      opcoes: [],
+      erro: '',
+      resposta: 'não foi possível descobrir quais transportadoras a conta opera no Brasil.',
+    };
+  }
+
+  const respostas = await Promise.all(transportadoras.map(async (carrier) => {
+    const { dados, erro } = await chamar(c, '/ship/rate/', {
+      ...corpo,
+      shipment: { type: 1, carrier },
+    });
+    return { carrier, dados, erro };
+  }));
+
+  const todas: OpcaoFrete[] = [];
+  const problemas: string[] = [];
+  for (const r of respostas) {
+    if (r.erro !== '') { problemas.push(`${r.carrier}: ${r.erro}`); continue; }
+    const desta = mapearOpcoes(listaDe(r.dados));
+    if (desta.length === 0) problemas.push(`${r.carrier}: ${resumoDaResposta(r.dados)}`);
+    todas.push(...desta);
+  }
 
   /*
-   * Zero transportadoras com HTTP 200 é o caso mais difícil de investigar: a
-   * Envia aceita o pedido e devolve lista vazia, sem dizer por quê. Guardar a
-   * resposta crua é o que permite descobrir se veio mesmo vazia ou se veio com
-   * um aviso que a loja não está lendo.
+   * Token recusado é diferente de transportadora que não cota: se TODAS
+   * falharam pelo mesmo motivo, o motivo é da conta, e precisa subir como erro
+   * em vez de virar "ninguém cotou".
    */
+  const comPreco = todas.filter((o) => o.preco > 0);
+  if (comPreco.length === 0 && respostas.every((r) => r.erro !== '')) {
+    return { opcoes: [], erro: respostas[0].erro, resposta: '' };
+  }
+
   let resposta = '';
-  if (todas.length === 0) {
-    resposta = resumoDaResposta(dados);
+  if (comPreco.length === 0) {
+    resposta = problemas.slice(0, 4).join(' · ').slice(0, 500);
     console.error(
       '[queops] Envia cotou ZERO transportadoras.',
       `origem ${c.originCep} → destino ${destino}.`,
-      'resposta:', JSON.stringify(dados ?? null).slice(0, 600),
+      `tentadas: ${transportadoras.join(', ')}.`,
+      'problemas:', problemas.join(' | ').slice(0, 900),
     );
   }
+
   if (apenasServicos.length === 0) return { opcoes: todas, erro: '', resposta };
 
   const marcados = new Set(apenasServicos.map((x) => x.toLowerCase()));
@@ -482,6 +529,89 @@ export async function cotar(
     erro: '',
     resposta,
   };
+}
+
+/**
+ * De `correios|pac, jadlog|package` para `[correios, jadlog]`.
+ *
+ * Como a cotação é uma requisição por transportadora, o que importa da lista
+ * marcada no painel é o conjunto de transportadoras — não os serviços. Marcar
+ * PAC e SEDEX dos Correios é UMA chamada, não duas.
+ */
+export function transportadorasDosServicos(servicos: string[]): string[] {
+  return [...new Set(
+    servicos
+      .map((x) => String(x ?? '').split('|')[0].trim().toLowerCase())
+      .filter((x) => x !== ''),
+  )];
+}
+
+/**
+ * Quais transportadoras a Envia opera no Brasil — os CÓDIGOS, não os nomes.
+ *
+ * A cotação exige `shipment.carrier`, e o código ("correios", "jadlog") não
+ * está na documentação: a referência diz que o valor certo é o que a API de
+ * consultas devolve. Cravar uma lista no código seria errar no dia em que a
+ * Envia habilitar mais uma — e errar em silêncio, porque a transportadora
+ * nova simplesmente não apareceria.
+ *
+ * Guardado em memória por algumas horas: são as mesmas transportadoras o dia
+ * inteiro, e o checkout não pode pagar uma consulta a mais por visita.
+ */
+const VALIDADE_DO_CACHE = 6 * 60 * 60 * 1000;
+let cacheDeTransportadoras: { quando: number; ambiente: string; lista: string[] } | null = null;
+
+export async function transportadorasDoPais(
+  c: EnviaCreds,
+  pais = 'BR',
+): Promise<string[]> {
+  const ambiente = ehSandbox(c) ? 'sandbox' : 'production';
+  const agora = Date.now();
+  if (
+    cacheDeTransportadoras !== null
+    && cacheDeTransportadoras.ambiente === ambiente
+    && agora - cacheDeTransportadoras.quando < VALIDADE_DO_CACHE
+    && cacheDeTransportadoras.lista.length > 0
+  ) {
+    return cacheDeTransportadoras.lista;
+  }
+
+  const r = await httpCall(
+    'GET',
+    `${baseConsultas(c)}/carrier?country_code=${encodeURIComponent(pais)}`,
+    { Authorization: 'Bearer ' + c.token, Accept: 'application/json' },
+    null,
+    15_000,
+  );
+
+  if (!r.ok) {
+    console.error(
+      `[queops] Envia: não consegui listar as transportadoras de ${pais} (HTTP ${r.status}):`,
+      String(r.body ?? '').slice(0, 400),
+    );
+    return [];
+  }
+
+  let lista: string[] = [];
+  try {
+    const d = JSON.parse(r.body) as Record<string, unknown>;
+    const itens = Array.isArray(d.data) ? d.data : [];
+    lista = [...new Set(
+      itens
+        .map((x) => String((x as Record<string, unknown>)?.carrier ?? '').trim().toLowerCase())
+        .filter((x) => x !== ''),
+    )];
+  } catch {
+    return [];
+  }
+
+  if (lista.length > 0) cacheDeTransportadoras = { quando: agora, ambiente, lista };
+  return lista;
+}
+
+/** Esquece o cache. Para o teste, e para quando a lojista troca o token. */
+export function esquecerTransportadoras(): void {
+  cacheDeTransportadoras = null;
 }
 
 /**
@@ -580,10 +710,18 @@ export async function amostraDeServicos(
  */
 export function causasDeCotacaoVazia(c: EnviaCreds): string {
   const semCaixa = c.boxLength === 0 && c.boxWidth === 0 && c.boxHeight === 0;
-  return 'Pela documentação da Envia, cotação vazia tem quatro causas: as medidas ou o peso do '
-    + 'pacote estão fora do que a transportadora aceita; o endereço de origem está incompleto '
-    + '(bairro em branco é o caso mais comum); a transportadora não atende a rota; ou a conta '
-    + 'não tem aquela transportadora habilitada.'
+  /*
+   * A ordem das causas mudou com o que a Envia respondeu na prática.
+   *
+   * "Transportadora não habilitada na conta" subiu para a frente: agora que a
+   * loja pergunta transportadora por transportadora, é a resposta que ela
+   * devolve com mais frequência, e é a única que a lojista não resolve
+   * sozinha — depende da Envia liberar.
+   */
+  return 'Agora a loja pergunta transportadora por transportadora, e a resposta de cada uma '
+    + 'aparece acima. Pela documentação da Envia, cotação vazia tem quatro causas: a conta não '
+    + 'tem aquela transportadora habilitada; a transportadora não atende a rota; as medidas ou '
+    + 'o peso do pacote estão fora do que ela aceita; ou o endereço de origem está incompleto.'
     + (semCaixa
       ? ' Comece pela CAIXA PADRÃO, logo acima: em branco, a cotação vai com 16 × 11 × 2 cm, '
         + 'que é o mínimo dos Correios — uma caixa desse tamanho com 1 kg dentro é mais densa '

@@ -190,6 +190,25 @@ derruba os outros, e a categoria gravada **não fica travada** contra o ERP: a
 arrumação em massa é um desempate provisório, e no dia em que o `categoryCode`
 certo chegar ele deve valer.
 
+### Uma requisição por transportadora
+
+A Envia **exige** `shipment.carrier` na cotação. Sem ele responde
+`Required property missing: carrier`, e foi esse erro que segurou a
+integração: a loja mandava uma requisição só, sem transportadora, e recebia
+lista vazia — sem nada que ligasse uma coisa à outra. Não há forma documentada
+de pedir todas de uma vez; o guia deles manda submeter uma por requisição.
+
+Os CÓDIGOS das transportadoras não estão na documentação. A referência diz que
+o valor certo é o que a API de consultas devolve
+(`GET /carrier?country_code=BR`), então a loja pergunta — e guarda por algumas
+horas, porque são as mesmas o dia inteiro e o checkout não pode pagar uma
+consulta a mais por visita. Cravar a lista no código erraria no dia em que a
+Envia habilitasse mais uma, e erraria em silêncio.
+
+O que a lista marcada no painel decide agora é QUANTAS chamadas o checkout
+faz. `transportadorasDosServicos` tem teste próprio porque é ela que colapsa
+PAC e SEDEX numa chamada só — são o mesmo transportador.
+
 ### Quando ninguém cota, o que a Envia disse
 
 "Nenhuma transportadora cotou" era um beco sem saída: a tela listava quatro

@@ -144,7 +144,9 @@ export default function TransportadorasMelhorEnvio({
         </button>
       </div>
       <p className="text-[11px] text-gray-400 mt-0 mb-3">
-        Cotação de amostra: {amostra}. Marque o que o cliente pode escolher no checkout.
+        Cotação de amostra: {amostra}. Marque o que o cliente pode escolher no checkout —
+      e marque mesmo: a Envia cobra uma consulta por transportadora, então o que ficar
+      marcado aqui é o que o checkout vai perguntar a cada visita.
       </p>
 
       {carregando && opcoes === null && (

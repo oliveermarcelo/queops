@@ -18,7 +18,7 @@
  */
 
 import { closePool, q } from '../server/src/db.ts';
-import { mapearOpcoes, credsFrom, problemaNasCredenciais, ehSandbox, detalheDoErro, pacoteDo, causasDeCotacaoVazia, resumoDaResposta } from '../server/src/envia.ts';
+import { mapearOpcoes, credsFrom, problemaNasCredenciais, ehSandbox, detalheDoErro, pacoteDo, causasDeCotacaoVazia, resumoDaResposta, transportadorasDosServicos } from '../server/src/envia.ts';
 import { dadosDaTransportadora } from '../server/src/pricing.ts';
 
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
@@ -223,6 +223,41 @@ ok(
   /nenhum com pre/i.test(r),
   '1c · item sem preço e sem motivo vira uma constatação, não silêncio',
   r,
+);
+
+// ------------- 1d. uma requisição POR TRANSPORTADORA ----
+
+/*
+ * A Envia EXIGE `shipment.carrier` na cotação.
+ *
+ * Sem ele responde "Required property missing: carrier" — e foi esse o erro
+ * que segurou a integração: a loja mandava uma requisição só, sem
+ * transportadora, e recebia lista vazia. Não há forma documentada de pedir
+ * todas de uma vez; o guia deles manda submeter uma por requisição.
+ *
+ * O que a lista marcada no painel decide, então, é QUANTAS chamadas o checkout
+ * faz. Serviços da mesma transportadora têm de colapsar numa só.
+ */
+ok(
+  JSON.stringify(transportadorasDosServicos(['correios|pac', 'correios|sedex']))
+    === JSON.stringify(['correios']),
+  '1d · PAC e SEDEX viram UMA chamada, não duas — é a mesma transportadora',
+  JSON.stringify(transportadorasDosServicos(['correios|pac', 'correios|sedex'])),
+);
+ok(
+  JSON.stringify(transportadorasDosServicos(['correios|pac', 'jadlog|package']))
+    === JSON.stringify(['correios', 'jadlog']),
+  '1d · transportadoras diferentes continuam sendo chamadas diferentes',
+);
+ok(
+  JSON.stringify(transportadorasDosServicos(['CORREIOS|PAC', ' jadlog|package ']))
+    === JSON.stringify(['correios', 'jadlog']),
+  '1d · maiúscula e espaço não criam transportadora nova',
+);
+ok(
+  transportadorasDosServicos(['', '  ', '|pac']).length === 0,
+  '1d · lixo na lista não vira uma chamada para "" ',
+  JSON.stringify(transportadorasDosServicos(['', '  ', '|pac'])),
 );
 
 // -------------------------- 2. o par não vaza para o ERP ----

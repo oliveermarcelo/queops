@@ -2557,13 +2557,16 @@ __export(envia_exports, {
   credsFrom: () => credsFrom2,
   detalheDoErro: () => detalheDoErro2,
   ehSandbox: () => ehSandbox,
+  esquecerTransportadoras: () => esquecerTransportadoras,
   gerarEtiqueta: () => gerarEtiqueta,
   mapearOpcoes: () => mapearOpcoes2,
   pacoteDo: () => pacoteDo,
   problemaNasCredenciais: () => problemaNasCredenciais,
   rastrear: () => rastrear,
   resumoDaResposta: () => resumoDaResposta,
-  servicosSelecionados: () => servicosSelecionados2
+  servicosSelecionados: () => servicosSelecionados2,
+  transportadorasDoPais: () => transportadorasDoPais,
+  transportadorasDosServicos: () => transportadorasDosServicos
 });
 function credsFrom2(f) {
   const s = /* @__PURE__ */ __name((k) => {
@@ -2597,6 +2600,9 @@ function ehSandbox(c) {
 }
 function base2(c) {
   return ehSandbox(c) ? "https://api-test.envia.com" : "https://api.envia.com";
+}
+function baseConsultas(c) {
+  return ehSandbox(c) ? "https://queries.test.envia.com" : "https://queries.envia.com";
 }
 function servicosSelecionados2(c) {
   return c.services.split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter((x) => x !== "");
@@ -2774,20 +2780,47 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
       postalCode: destino
     },
     packages: [pacoteDo(itens, c)],
-    shipment: { type: 1 },
     settings: { currency: "BRL" }
   };
-  const { dados, erro } = await chamar(c, "/ship/rate/", corpo);
-  if (erro !== "") return { opcoes: [], erro, resposta: "" };
-  const todas = mapearOpcoes2(listaDe(dados));
+  const transportadoras = apenasServicos.length > 0 ? transportadorasDosServicos(apenasServicos) : await transportadorasDoPais(c);
+  if (transportadoras.length === 0) {
+    return {
+      opcoes: [],
+      erro: "",
+      resposta: "n\xE3o foi poss\xEDvel descobrir quais transportadoras a conta opera no Brasil."
+    };
+  }
+  const respostas = await Promise.all(transportadoras.map(async (carrier) => {
+    const { dados, erro } = await chamar(c, "/ship/rate/", {
+      ...corpo,
+      shipment: { type: 1, carrier }
+    });
+    return { carrier, dados, erro };
+  }));
+  const todas = [];
+  const problemas = [];
+  for (const r of respostas) {
+    if (r.erro !== "") {
+      problemas.push(`${r.carrier}: ${r.erro}`);
+      continue;
+    }
+    const desta = mapearOpcoes2(listaDe(r.dados));
+    if (desta.length === 0) problemas.push(`${r.carrier}: ${resumoDaResposta(r.dados)}`);
+    todas.push(...desta);
+  }
+  const comPreco = todas.filter((o) => o.preco > 0);
+  if (comPreco.length === 0 && respostas.every((r) => r.erro !== "")) {
+    return { opcoes: [], erro: respostas[0].erro, resposta: "" };
+  }
   let resposta = "";
-  if (todas.length === 0) {
-    resposta = resumoDaResposta(dados);
+  if (comPreco.length === 0) {
+    resposta = problemas.slice(0, 4).join(" \xB7 ").slice(0, 500);
     console.error(
       "[queops] Envia cotou ZERO transportadoras.",
       `origem ${c.originCep} \u2192 destino ${destino}.`,
-      "resposta:",
-      JSON.stringify(dados ?? null).slice(0, 600)
+      `tentadas: ${transportadoras.join(", ")}.`,
+      "problemas:",
+      problemas.join(" | ").slice(0, 900)
     );
   }
   if (apenasServicos.length === 0) return { opcoes: todas, erro: "", resposta };
@@ -2797,6 +2830,47 @@ async function cotar2(c, cepDestino, itens, apenasServicos = [], ufDestino = "",
     erro: "",
     resposta
   };
+}
+function transportadorasDosServicos(servicos) {
+  return [...new Set(
+    servicos.map((x) => String(x ?? "").split("|")[0].trim().toLowerCase()).filter((x) => x !== "")
+  )];
+}
+async function transportadorasDoPais(c, pais = "BR") {
+  const ambiente2 = ehSandbox(c) ? "sandbox" : "production";
+  const agora = Date.now();
+  if (cacheDeTransportadoras !== null && cacheDeTransportadoras.ambiente === ambiente2 && agora - cacheDeTransportadoras.quando < VALIDADE_DO_CACHE && cacheDeTransportadoras.lista.length > 0) {
+    return cacheDeTransportadoras.lista;
+  }
+  const r = await httpCall(
+    "GET",
+    `${baseConsultas(c)}/carrier?country_code=${encodeURIComponent(pais)}`,
+    { Authorization: "Bearer " + c.token, Accept: "application/json" },
+    null,
+    15e3
+  );
+  if (!r.ok) {
+    console.error(
+      `[queops] Envia: n\xE3o consegui listar as transportadoras de ${pais} (HTTP ${r.status}):`,
+      String(r.body ?? "").slice(0, 400)
+    );
+    return [];
+  }
+  let lista = [];
+  try {
+    const d = JSON.parse(r.body);
+    const itens = Array.isArray(d.data) ? d.data : [];
+    lista = [...new Set(
+      itens.map((x) => String(x?.carrier ?? "").trim().toLowerCase()).filter((x) => x !== "")
+    )];
+  } catch {
+    return [];
+  }
+  if (lista.length > 0) cacheDeTransportadoras = { quando: agora, ambiente: ambiente2, lista };
+  return lista;
+}
+function esquecerTransportadoras() {
+  cacheDeTransportadoras = null;
 }
 function resumoDaResposta(dados) {
   const d = dados ?? {};
@@ -2845,7 +2919,7 @@ async function amostraDeServicos2(c) {
 }
 function causasDeCotacaoVazia(c) {
   const semCaixa = c.boxLength === 0 && c.boxWidth === 0 && c.boxHeight === 0;
-  return "Pela documenta\xE7\xE3o da Envia, cota\xE7\xE3o vazia tem quatro causas: as medidas ou o peso do pacote est\xE3o fora do que a transportadora aceita; o endere\xE7o de origem est\xE1 incompleto (bairro em branco \xE9 o caso mais comum); a transportadora n\xE3o atende a rota; ou a conta n\xE3o tem aquela transportadora habilitada." + (semCaixa ? " Comece pela CAIXA PADR\xC3O, logo acima: em branco, a cota\xE7\xE3o vai com 16 \xD7 11 \xD7 2 cm, que \xE9 o m\xEDnimo dos Correios \u2014 uma caixa desse tamanho com 1 kg dentro \xE9 mais densa que alum\xEDnio, e quem confere cubagem n\xE3o cota." : ` A caixa configurada \xE9 ${c.boxLength || 16} \xD7 ${c.boxWidth || 11} \xD7 ${c.boxHeight || 2} cm; confira se \xE9 mesmo a que voc\xEAs usam.`);
+  return "Agora a loja pergunta transportadora por transportadora, e a resposta de cada uma aparece acima. Pela documenta\xE7\xE3o da Envia, cota\xE7\xE3o vazia tem quatro causas: a conta n\xE3o tem aquela transportadora habilitada; a transportadora n\xE3o atende a rota; as medidas ou o peso do pacote est\xE3o fora do que ela aceita; ou o endere\xE7o de origem est\xE1 incompleto." + (semCaixa ? " Comece pela CAIXA PADR\xC3O, logo acima: em branco, a cota\xE7\xE3o vai com 16 \xD7 11 \xD7 2 cm, que \xE9 o m\xEDnimo dos Correios \u2014 uma caixa desse tamanho com 1 kg dentro \xE9 mais densa que alum\xEDnio, e quem confere cubagem n\xE3o cota." : ` A caixa configurada \xE9 ${c.boxLength || 16} \xD7 ${c.boxWidth || 11} \xD7 ${c.boxHeight || 2} cm; confira se \xE9 mesmo a que voc\xEAs usam.`);
 }
 async function gerarEtiqueta(c, servico, destino, itens) {
   const problema = problemaNasCredenciais(c);
@@ -2922,7 +2996,7 @@ async function rastrear(c, codigo) {
   })).filter((e) => e.descricao !== "");
   return { eventos, erro: "" };
 }
-var MIN_COMPRIMENTO2, MIN_LARGURA2, MIN_ALTURA2, MIN_PESO_GRAMAS2, SEM_ETIQUETA;
+var MIN_COMPRIMENTO2, MIN_LARGURA2, MIN_ALTURA2, MIN_PESO_GRAMAS2, VALIDADE_DO_CACHE, cacheDeTransportadoras, SEM_ETIQUETA;
 var init_envia = __esm({
   "server/src/envia.ts"() {
     "use strict";
@@ -2931,6 +3005,7 @@ var init_envia = __esm({
     __name(medida, "medida");
     __name(ehSandbox, "ehSandbox");
     __name(base2, "base");
+    __name(baseConsultas, "baseConsultas");
     __name(servicosSelecionados2, "servicosSelecionados");
     __name(problemaNasCredenciais, "problemaNasCredenciais");
     MIN_COMPRIMENTO2 = 16;
@@ -2947,6 +3022,11 @@ var init_envia = __esm({
     __name(listaDe, "listaDe");
     __name(mapearOpcoes2, "mapearOpcoes");
     __name(cotar2, "cotar");
+    __name(transportadorasDosServicos, "transportadorasDosServicos");
+    VALIDADE_DO_CACHE = 6 * 60 * 60 * 1e3;
+    cacheDeTransportadoras = null;
+    __name(transportadorasDoPais, "transportadorasDoPais");
+    __name(esquecerTransportadoras, "esquecerTransportadoras");
     __name(resumoDaResposta, "resumoDaResposta");
     __name(amostraDeServicos2, "amostraDeServicos");
     __name(causasDeCotacaoVazia, "causasDeCotacaoVazia");
