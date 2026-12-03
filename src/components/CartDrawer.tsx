@@ -36,9 +36,19 @@ export default function CartDrawer({
 
   const subtotal = cartItems.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
   const itemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
-  const hasFreeShipping = freeShippingFrom > 0 && subtotal >= freeShippingFrom;
-  const shipping = hasFreeShipping || subtotal === 0 ? 0 : shippingFrom;
-  const total = subtotal + shipping;
+  // Regra de frete grátis desligada (minOrder 0) = loja sem frete grátis:
+  // nada de barra de progresso nem "Faltam R$ 0,00".
+  const freeShippingOn = freeShippingFrom > 0;
+  const hasFreeShipping = freeShippingOn && subtotal >= freeShippingFrom;
+  /*
+   * Sem CEP não há frete de verdade: o valor depende do destino (Correios ou
+   * regras do painel). Só mostramos número quando temos um — o grátis por
+   * valor mínimo ou o "a partir de" configurado. Valor padrão 0 significa
+   * "não configurado", e nunca vira "Grátis".
+   */
+  const shippingKnown = hasFreeShipping || shippingFrom > 0;
+  const shipping = hasFreeShipping ? 0 : shippingFrom;
+  const total = subtotal + (shippingKnown ? shipping : 0);
   const progress = freeShippingFrom > 0 ? Math.min(100, (subtotal / freeShippingFrom) * 100) : 100;
   const remaining = Math.max(0, freeShippingFrom - subtotal);
 
@@ -109,7 +119,8 @@ export default function CartDrawer({
           </div>
         ) : (
           <>
-            {/* Free shipping progress */}
+            {/* Free shipping progress — só quando a loja tem frete grátis por valor */}
+            {freeShippingOn && (
             <div className="px-5 pt-4 pb-3 bg-white border-b border-gray-100 flex-shrink-0">
               <div className="flex items-center gap-2 mb-2">
                 <Truck size={15} className={hasFreeShipping ? 'text-emerald-500' : 'text-primary-blue'} />
@@ -144,6 +155,7 @@ export default function CartDrawer({
                 </div>
               )}
             </div>
+            )}
 
             {/* Items */}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
@@ -218,12 +230,16 @@ export default function CartDrawer({
                 </div>
                 <div className="flex justify-between text-gray-500">
                   <span>Frete estimado</span>
-                  <span className={shipping === 0 ? 'text-emerald-600 font-semibold' : ''}>
-                    {shipping === 0 ? 'Grátis' : `a partir de ${brl(shipping)}`}
+                  <span className={hasFreeShipping ? 'text-emerald-600 font-semibold' : ''}>
+                    {hasFreeShipping
+                      ? 'Grátis'
+                      : shippingKnown
+                        ? `a partir de ${brl(shipping)}`
+                        : 'calculado no checkout'}
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline pt-2 border-t border-dashed border-gray-200">
-                  <span className="font-bold text-gray-900">Total estimado</span>
+                  <span className="font-bold text-gray-900">{shippingKnown ? 'Total estimado' : 'Total sem frete'}</span>
                   <span className="text-2xl font-extrabold text-primary-blue">{brl(total)}</span>
                 </div>
                 <p className="text-[11px] text-gray-400 pt-1">

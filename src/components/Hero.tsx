@@ -17,7 +17,7 @@ interface Slide {
   id: string;
   kicker: string;
   title: string;
-  highlight: string;
+  highlight?: string;
   subtitle: string;
   cta: string;
   action: () => void;
@@ -47,7 +47,6 @@ export default function Hero({ onOpenProducts, onSelectCategory }: HeroProps) {
       id: 'cristais',
       kicker: 'Energia e equilíbrio',
       title: 'Cristais Selecionados',
-      highlight: 'para o seu ambiente',
       subtitle: 'Ametistas, quartzos e minerais escolhidos individualmente por procedência e beleza natural.',
       cta: 'Ver cristais',
       action: () => onSelectCategory('cristais'),
@@ -58,7 +57,6 @@ export default function Hero({ onOpenProducts, onSelectCategory }: HeroProps) {
       id: 'incensos',
       kicker: 'Aromas que acalmam',
       title: 'Incensos & Essências',
-      highlight: 'para harmonizar o lar',
       subtitle: 'Uma seleção completa de incensos, incensários e difusores para criar momentos de paz.',
       cta: 'Ver incensos',
       action: () => onSelectCategory('incensos'),
@@ -114,9 +112,11 @@ export default function Hero({ onOpenProducts, onSelectCategory }: HeroProps) {
                   <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white leading-[1.05] tracking-tight">
                     {slide.title}
                   </h1>
-                  <p className="text-lg sm:text-2xl font-semibold text-white/90 mt-1">
-                    {slide.highlight}
-                  </p>
+                  {slide.highlight && (
+                    <p className="text-lg sm:text-2xl font-semibold text-white/90 mt-1">
+                      {slide.highlight}
+                    </p>
+                  )}
                   <p className="hidden sm:block text-sm text-white/90 mt-3 max-w-md leading-relaxed">
                     {slide.subtitle}
                   </p>

@@ -38,6 +38,25 @@ export default function Header({
 }: HeaderProps) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  /*
+   * Rascunho da busca no celular. O campo fica dentro do menu lateral: se cada
+   * letra disparasse a busca e fechasse o menu, o campo sumiria e o teclado
+   * fecharia junto, depois de uma letra só. A busca só vale quando o cliente
+   * confirma (Enter / "Buscar" no teclado ou o botão da lupa).
+   */
+  const [mobileQuery, setMobileQuery] = useState(searchQuery);
+  useEffect(() => {
+    if (mobileMenuOpen) setMobileQuery(searchQuery);
+  }, [mobileMenuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submitMobileSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const termo = mobileQuery.trim();
+    if (termo === '') return;
+    setSearchQuery(termo);
+    setMobileMenuOpen(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -200,20 +219,25 @@ export default function Header({
             className="md:hidden bg-white border-t border-gray-100 shadow-inner overflow-y-auto max-h-[70vh]"
           >
             <div className="px-4 py-4 space-y-2">
-              <div className="relative mb-3">
+              <form role="search" onSubmit={submitMobileSearch} className="relative mb-3">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
                 <input
                   id="mobile-search-input"
-                  type="text"
+                  type="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
                   placeholder="O que você procura hoje?"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="w-full border border-gray-200 rounded-full py-2.5 pl-10 pr-4 text-sm bg-gray-50 focus:outline-none focus:ring-1 focus:ring-primary-blue"
+                  value={mobileQuery}
+                  onChange={(e) => setMobileQuery(e.target.value)}
+                  className="w-full border border-gray-200 rounded-full py-2.5 pl-10 pr-24 text-sm bg-gray-50 focus:outline-none focus:ring-1 focus:ring-primary-blue"
                 />
-              </div>
+                <button
+                  type="submit"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 px-4 py-1.5 rounded-full bg-primary-blue text-white text-xs font-bold"
+                >
+                  Buscar
+                </button>
+              </form>
               <button
                 onClick={() => {
                   onOpenProducts();

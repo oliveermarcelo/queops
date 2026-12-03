@@ -60,9 +60,8 @@ export default function PromoBanner({ onOpenProducts }: PromoBannerProps) {
               transition={{ duration: 0.6, delay: 0.18 }}
               className="mt-5 text-white/80 text-base leading-relaxed max-w-lg"
             >
-              Pirâmides artesanais, cristais e incensos selecionados para trazer
-              harmonia ao seu espaço. Tudo com o cuidado da Quéops Pirâmides —
-              com <strong className="text-white">envio para todo o mundo</strong>.
+              Nosso objetivo é criar possibilidades para que as pessoas alcancem
+              a Harmonia, a Felicidade e a Paz.
             </motion.p>
 
             <motion.button
