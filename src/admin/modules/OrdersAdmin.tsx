@@ -102,6 +102,20 @@ function DetalheDoPedido({ o }: { o: Order; key?: React.Key }) {
             <b>Frete:</b> {o.shippingService}
           </p>
         )}
+        {/*
+          O prazo do frete acima é só o da transportadora. Quando o pedido tem
+          peça de fabricação própria, o que foi prometido ao cliente é mais
+          longo — e quem despacha precisa ver a promessa, não só o transporte.
+        */}
+        {(o.productionDays ?? 0) > 0 && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2">
+            <b>Fabricação própria:</b> até {o.productionDays}{' '}
+            {o.productionDays === 1 ? 'dia útil' : 'dias úteis'} para produzir, além do frete.
+            {o.deliveryEta ? (
+              <> Entrega prometida ao cliente: <b>{o.deliveryEta.split('-').reverse().join('/')}</b>.</>
+            ) : null}
+          </p>
+        )}
         {(o.customerNote ?? '') !== '' && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2">
             <b>Recado do cliente:</b> {o.customerNote}

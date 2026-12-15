@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Check, ShieldCheck, CreditCard, User, MapPin,
-  AlertCircle, Truck, QrCode, Clock, Lock, Tag, Loader2, X,
+  AlertCircle, Truck, QrCode, Clock, Lock, Tag, Loader2, X, Hammer,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CartItem } from '../types';
@@ -21,6 +21,7 @@ import { CustomerAccount, fetchAccount } from '../account/session';
 import { api, ApiError } from '../api/client';
 import { safeImageSrc } from '../utils/safeUrl';
 import { brlNumber } from '../utils/currency';
+import { diasUteis } from '../utils/prazo';
 import { INSTALLMENTS } from '../config';
 import { useCatalog } from '../catalog/CatalogContext';
 import { type ConfigPagamento, type DadosCartao } from '../pagamento/mercadopago';
@@ -66,6 +67,10 @@ interface Quote {
   pixFaltam?: number;
   /** Estado derivado do CEP pelo servidor. É ele que vai para a nota fiscal. */
   uf?: string;
+  /** Dias úteis de fabricação do pedido (o maior entre os itens). 0 = não há. */
+  productionDays?: number;
+  /** Transporte + fabricação da opção que está valendo. */
+  totalDays?: number;
   discount: number;
   total: number;
   issues: string[];
@@ -77,6 +82,8 @@ interface ConfirmedOrder {
   total: number;
   payment: 'card' | 'pix';
   deliveryEta: string;
+  /** Dias úteis de fabricação já incluídos em `deliveryEta`. 0 = não há. */
+  productionDays?: number;
   /**
    * O que o meio de pagamento respondeu. É por causa deste campo que a tela
    * pode deixar de mentir: sem ele, o antigo checkout dizia "Total pago" para
@@ -352,6 +359,17 @@ export default function CheckoutPage({
   const freteConhecido = temCotacao && temCep;
 
   const opcoesFrete = quote?.shippingOptions ?? [];
+
+  /*
+   * Fabricação própria no pedido.
+   *
+   * O prazo de cada transportadora começa na postagem — e a peça ainda vai ser
+   * produzida. Mostrar "até 5 dias úteis" ao lado de uma opção, sem somar a
+   * fabricação, é a promessa errada no lugar exato em que o cliente decide.
+   * Por isso as opções abaixo exibem o prazo já somado, com o aviso dizendo
+   * de onde vêm os dias a mais.
+   */
+  const fabricacao = quote?.productionDays ?? 0;
 
   /*
    * A opção escolhida deixou de existir?
@@ -670,6 +688,11 @@ export default function CheckoutPage({
                   {aprovado ? order.deliveryEta : 'após a aprovação'}
                 </span>
               </div>
+              {(order.productionDays ?? 0) > 0 && (
+                <p className="text-xs text-gray-500 text-right m-0 -mt-1.5">
+                  Inclui até {diasUteis(order.productionDays!)} de fabricação da peça.
+                </p>
+              )}
               <div className="border-t border-dashed border-gray-200 pt-3.5 flex justify-between items-baseline">
                 <span className="font-bold text-gray-900">
                   {aprovado ? 'Total pago' : 'Total do pedido'}
@@ -893,6 +916,9 @@ export default function CheckoutPage({
                           </legend>
                           <p className="text-xs text-gray-400 mt-0 mb-4">
                             Prazos em dias úteis, contados após a confirmação do pagamento.
+                            {fabricacao > 0 && (
+                              <> Já incluem <strong className="text-gray-600">{diasUteis(fabricacao)} de fabricação</strong>.</>
+                            )}
                           </p>
                           <div className="space-y-2.5">
                             {opcoesFrete.map((o) => {
@@ -915,7 +941,7 @@ export default function CheckoutPage({
                                     <p className="font-bold text-gray-900 text-sm truncate">{o.label}</p>
                                     <p className="text-xs text-gray-400 mt-0.5">
                                       {o.days > 0
-                                        ? `até ${o.days} ${o.days === 1 ? 'dia útil' : 'dias úteis'}`
+                                        ? `até ${diasUteis(o.days + fabricacao)}`
                                         : 'prazo a confirmar'}
                                     </p>
                                   </div>
@@ -1203,6 +1229,27 @@ export default function CheckoutPage({
                           : `R$ ${brlNumber(shippingCost)}`}
                   </span>
                 </div>
+                {/*
+                  Prazo com fabricação, no resumo.
+
+                  Fica aqui, e não só na lista de transportadoras, porque a
+                  lista nem sempre existe: com frete pela tabela do painel não
+                  há opção a escolher, e este seria o único lugar do checkout a
+                  avisar que a peça ainda vai ser produzida. No celular o resumo
+                  fica logo acima do botão de pagar.
+                */}
+                {fabricacao > 0 && (
+                  <p id="checkout-production-notice" className="flex items-start gap-2 text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed m-0">
+                    <Hammer size={14} className="flex-shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      Seu pedido tem peça de <strong>fabricação própria</strong>: até{' '}
+                      <strong>{diasUteis(fabricacao)}</strong> para produzir, mais o transporte.
+                      {freteConhecido && (quote?.totalDays ?? 0) > 0 && (
+                        <> Entrega estimada em até <strong>{diasUteis(quote!.totalDays!)}</strong>.</>
+                      )}
+                    </span>
+                  </p>
+                )}
                 {/* Bastidor: só chega para quem está logado no painel. */}
                 {quote?.shippingNote && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-normal m-0">

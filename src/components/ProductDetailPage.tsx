@@ -7,12 +7,13 @@ import React, { useCallback, useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft, ShoppingCart, Check, Info, Shield, Award,
   Truck, ChevronRight, Star, Heart, Share2, Minus, Plus,
-  QrCode, CreditCard, BadgeCheck, Leaf, Clock, Package,
+  QrCode, CreditCard, BadgeCheck, Leaf, Clock, Package, Hammer,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Product } from '../types';
 import { safeImageSrc } from '../utils/safeUrl';
 import { brlNumber } from '../utils/currency';
+import { diasDeFabricacao, diasUteis } from '../utils/prazo';
 import { api } from '../api/client';
 import { useCatalog } from '../catalog/CatalogContext';
 import { INSTALLMENTS } from '../config';
@@ -29,6 +30,12 @@ interface ShippingEstimate {
   shipping: number;
   shippingLabel: string;
   deliveryDays: number;
+  /** Dias úteis de fabricação da peça. Ausente em servidor antigo = 0. */
+  productionDays?: number;
+  /** Transporte + fabricação: o prazo que o cliente deve ler. */
+  totalDays?: number;
+  /** Qual das opções cotadas está valendo neste valor. */
+  shippingChoice?: string;
   uf: string;
   /**
    * Por que os Correios não cotaram este frete.
@@ -119,6 +126,9 @@ export default function ProductDetailPage({
       stock: variacao.stock,
       weight: variacao.weight,
       weightLabel: variacao.weightLabel,
+      // O prazo é da PEÇA: num mesmo grupo, um tamanho pode ser pronta entrega
+      // e outro feito sob encomenda.
+      productionDays: variacao.productionDays,
       sku: variacao.sku,
       image: capa,
       /*
@@ -273,6 +283,15 @@ export default function ProductDetailPage({
       ? `${brlNumber(product.weight)} kg`
       : '';
 
+  /*
+   * Fabricação própria: a peça é produzida depois da venda.
+   *
+   * Muda duas coisas nesta página. O selo de estoque deixa de dizer "pronta
+   * entrega", que seria promessa falsa; e a simulação de frete passa a somar
+   * estes dias ao prazo da transportadora, mostrando a conta.
+   */
+  const fabricacao = diasDeFabricacao(product);
+
   // Stock signal
   const stock = product.stock ?? 0;
   const lowStock = stock > 0 && stock <= 6;
@@ -321,6 +340,18 @@ export default function ProductDetailPage({
       setIsCalculatingShipping(false);
     }
   };
+
+  /*
+   * Os números do prazo, como o servidor os calculou.
+   *
+   * `fabricacaoCotada` vem da cotação, e não do produto em tela, porque é o
+   * que vale para aquele cálculo — e cai no produto se o servidor for de antes
+   * do campo existir. O total também tem reserva: sem `totalDays`, é a
+   * estimativa por região mais a fabricação.
+   */
+  const fabricacaoCotada = shippingResult?.productionDays ?? fabricacao;
+  const prazoTotal = shippingResult?.totalDays
+    ?? ((shippingResult?.deliveryDays ?? 0) + fabricacaoCotada);
 
   const formatCepChange = (v: string) => {
     const raw = v.replace(/\D/g, '').substring(0, 8);
@@ -632,6 +663,10 @@ export default function ProductDetailPage({
                       </span>
                       Últimas {stock} unidades — corra!
                     </span>
+                  ) : fabricacao > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
+                      <BadgeCheck className="w-4 h-4" /> Disponível · fabricação própria
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
                       <BadgeCheck className="w-4 h-4" /> Em estoque · pronta entrega
@@ -643,6 +678,27 @@ export default function ProductDetailPage({
                   </span>
                 )}
               </div>
+
+              {/*
+                Prazo de fabricação, dito ANTES do botão de comprar.
+
+                Quem descobre só no checkout que a peça leva dias para ficar
+                pronta sente que foi enganado, mesmo que o prazo esteja lá. Aqui
+                ele entra na decisão de compra, junto com preço e estoque.
+              */}
+              {inStock && fabricacao > 0 && (
+                <div
+                  id="detail-production-notice"
+                  className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3"
+                >
+                  <Hammer className="w-4.5 h-4.5 text-amber-700 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="text-[13px] leading-snug text-amber-900 m-0">
+                    <strong>Peça de fabricação própria.</strong> Leva até{' '}
+                    <strong>{diasUteis(fabricacao)}</strong> para ficar pronta, e só então é
+                    enviada. Esse prazo é somado ao do frete.
+                  </p>
+                </div>
+              )}
 
               {/* Purchase Action Panel */}
               <div className="space-y-3 pt-5 border-t border-gray-100">
@@ -719,7 +775,7 @@ export default function ProductDetailPage({
                   placeholder="01001-000"
                   value={cep}
                   onChange={(e) => formatCepChange(e.target.value)}
-                  className="flex-1 text-sm border border-gray-200 rounded-xl px-4 py-3 bg-gray-50/50 focus:outline-none focus:ring-2 focus:ring-primary-blue/20 focus:border-primary-blue transition font-semibold tracking-wide"
+                  className="flex-1 min-w-0 text-sm border border-gray-200 rounded-xl px-4 py-3 bg-gray-50/50 focus:outline-none focus:ring-2 focus:ring-primary-blue/20 focus:border-primary-blue transition font-semibold tracking-wide"
                 />
                 <button
                   type="submit"
@@ -764,10 +820,36 @@ export default function ProductDetailPage({
                           {shippingResult.shipping === 0 ? 'Grátis' : `R$ ${brlNumber(shippingResult.shipping)}`}
                         </span>
                       </div>
-                      <div className="flex justify-between text-[13px] border-t border-emerald-100 pt-2.5">
-                        <span className="text-gray-500 font-medium">Prazo estimado</span>
-                        <span className="text-primary-blue font-extrabold">
-                          {shippingResult.deliveryDays} dias úteis
+                      {/*
+                        A CONTA DO PRAZO, à mostra.
+
+                        Com fabricação, o total sozinho ("12 dias úteis") parece
+                        frete lento. Mostrar as duas parcelas explica de onde o
+                        número vem — e deixa claro que a transportadora não é o
+                        gargalo.
+                      */}
+                      {fabricacaoCotada > 0 && (
+                        <div className="border-t border-emerald-100 pt-2.5 space-y-2.5">
+                          <div className="flex justify-between gap-3 text-[13px]">
+                            <span className="text-gray-500 font-medium">Fabricação da peça</span>
+                            <span className="text-gray-800 font-semibold text-right">
+                              até {diasUteis(fabricacaoCotada)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-3 text-[13px]">
+                            <span className="text-gray-500 font-medium">Transporte</span>
+                            <span className="text-gray-800 font-semibold text-right">
+                              até {diasUteis(Math.max(0, prazoTotal - fabricacaoCotada))}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-3 text-[13px] border-t border-emerald-100 pt-2.5">
+                        <span className="text-gray-500 font-medium">
+                          {fabricacaoCotada > 0 ? 'Prazo total estimado' : 'Prazo estimado'}
+                        </span>
+                        <span className="text-primary-blue font-extrabold text-right">
+                          {fabricacaoCotada > 0 ? 'até ' : ''}{diasUteis(prazoTotal)}
                         </span>
                       </div>
                       {/*
@@ -783,11 +865,19 @@ export default function ProductDetailPage({
                               <span className="truncate pr-2">{o.label}</span>
                               <span className="flex-shrink-0">
                                 {o.price === 0 ? 'Grátis' : `R$ ${brlNumber(o.price)}`}
-                                {o.days > 0 ? ` · ${o.days} ${o.days === 1 ? 'dia' : 'dias'}` : ''}
+                                {/* Com fabricação, o número de cada opção já vem somado. */}
+                                {o.days > 0
+                                  ? ` · ${o.days + fabricacaoCotada} ${o.days + fabricacaoCotada === 1 ? 'dia' : 'dias'}`
+                                  : ''}
                               </span>
                             </li>
                           ))}
                         </ul>
+                      )}
+                      {fabricacaoCotada > 0 && (shippingResult.shippingOptions?.length ?? 0) > 1 && (
+                        <p className="text-[11px] text-gray-500 leading-normal m-0">
+                          Os prazos das opções acima já incluem a fabricação.
+                        </p>
                       )}
 
                       {/*

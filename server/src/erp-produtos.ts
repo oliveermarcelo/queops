@@ -26,6 +26,7 @@
 
 import { q, type Q, type Row } from './db.ts';
 import { traduzirCodigo } from './erp-categorias.ts';
+import { FABRICACAO_MAX_DIAS } from './fabricacao.ts';
 import { round2 } from './http.ts';
 import { baixarImagem, ehUrlDeMidia } from './midia.ts';
 import { pesoEmGramas } from './pricing.ts';
@@ -49,6 +50,8 @@ const CAMPOS: Record<string, string> = {
   // medida da vitrine é outro campo, `weightLabel`.
   weight: 'weight_kg',
   weightLabel: 'weight',
+  // Dias úteis de fabricação (0 = pronta entrega). Somado ao prazo do frete.
+  productionDays: 'production_days',
   tag: 'tag',
   ingredients: 'ingredients',
   highlight: 'highlight',
@@ -226,6 +229,43 @@ export function converter(campo: string, valor: unknown): Convertido {
     case 'weightLabel':
       // Só rótulo de vitrine ("Base 15cm · cobre"). Não influencia frete.
       return texto(120);
+    /*
+     * `productionDays` é o prazo de fabricação em DIAS ÚTEIS, inteiro.
+     *
+     * Vazio e nulo valem zero (pronta entrega): é assim que se desliga o prazo
+     * de um produto, e recusar obrigaria o ERP a saber mandar 0 em vez de nada.
+     *
+     * Fração é arredondada PARA CIMA, com aviso. Arredondar para baixo
+     * prometeria a entrega um dia antes do que a fábrica consegue — e prazo
+     * estourado é reclamação certa, enquanto um dia de folga ninguém nota.
+     */
+    case 'productionDays': {
+      if (valor === null || valor === undefined || String(valor).trim() === '') {
+        return { valor: 0 };
+      }
+      const n = Number(String(valor).trim().replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0) {
+        return {
+          valor: null,
+          erro: 'productionDays precisa ser um número de dias maior ou igual a zero',
+        };
+      }
+      if (n > FABRICACAO_MAX_DIAS) {
+        return {
+          valor: null,
+          erro: `productionDays ${n} passa do limite de ${FABRICACAO_MAX_DIAS} dias. `
+            + 'A unidade esperada é DIA ÚTIL.',
+        };
+      }
+      const dias = Math.ceil(n);
+      if (dias !== n) {
+        return {
+          valor: dias,
+          aviso: `productionDays ${n} foi arredondado para ${dias}: o prazo é em dias inteiros.`,
+        };
+      }
+      return { valor: dias };
+    }
     case 'highlight':
     case 'active':
       return { valor: valor === true || valor === 1 || valor === '1' || valor === 'true' ? 1 : 0 };

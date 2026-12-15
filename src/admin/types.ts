@@ -119,6 +119,10 @@ export interface Order {
   shippingServiceCode?: string | null;
   shippingMinDays?: number;
   shippingMaxDays?: number;
+  /** Dias úteis de fabricação que valiam na compra. Já somados em deliveryEta. */
+  productionDays?: number;
+  /** Previsão de entrega prometida ao cliente (AAAA-MM-DD), ou null. */
+  deliveryEta?: string | null;
   /** Desconto repartido: cupom e meio de pagamento são lançamentos diferentes. */
   discountCoupon?: number;
   discountPayment?: number;

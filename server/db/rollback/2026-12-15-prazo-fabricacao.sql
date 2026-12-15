@@ -1,0 +1,49 @@
+-- ---------------------------------------------------------------------
+-- VOLTA ATRÁS do prazo de fabricação por produto.
+--
+-- O que a migração fez
+-- --------------------
+-- Acrescentou duas colunas, as duas com padrão 0:
+--
+--   products.production_days   dias úteis de fabricação da peça
+--   orders.production_days     os dias que valiam na hora da compra
+--
+-- Nada de existente foi alterado ou convertido: nenhum tipo mudou, nenhum dado
+-- foi reescrito. Produto com 0 se comporta exatamente como antes — pronta
+-- entrega, prazo só do frete. Essa era a condição para a mudança subir sem
+-- regressão.
+--
+-- Por que desfazer não é automático
+-- ---------------------------------
+-- A migração da loja (server/src/schema.ts) é aditiva e só anda para a frente,
+-- de propósito: ela roda sozinha a cada subida do servidor, e código que APAGA
+-- coluna rodando sem ninguém olhando é como se perde dado de produção.
+--
+-- ANTES DE RODAR: volte o CÓDIGO primeiro
+-- ---------------------------------------
+-- O painel novo grava `production_days` ao salvar um produto, e o checkout
+-- novo grava a coluna em todo pedido. Com a coluna apagada e o código novo no
+-- ar, salvar produto e FECHAR PEDIDO passam a dar erro. A ordem é: publicar a
+-- versão anterior do código, e só então rodar este arquivo.
+--
+-- Se o servidor novo subir de novo depois disto, ele recria as duas colunas
+-- (vazias) sozinho — o que é inofensivo, mas mostra que o código não voltou.
+--
+-- O QUE VOCÊ PERDE
+-- ----------------
+-- Os prazos de fabricação cadastrados em cada produto, e o registro de quantos
+-- dias de fabricação cada pedido tinha. A data prometida ao cliente NÃO se
+-- perde: ela está em `orders.delivery_eta`, que já existia e continua lá, com
+-- a fabricação somada.
+--
+-- Faça o backup ANTES, para poder recadastrar:
+--
+--   mysqldump -u USUARIO -p BANCO products > products-backup.sql
+--
+-- ou, só o que interessa:
+--
+--   SELECT id, sku, name, production_days FROM products WHERE production_days > 0;
+-- ---------------------------------------------------------------------
+
+ALTER TABLE products DROP COLUMN production_days;
+ALTER TABLE orders DROP COLUMN production_days;

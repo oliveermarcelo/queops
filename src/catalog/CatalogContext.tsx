@@ -135,6 +135,7 @@ function grupoComoProduto(g: GrupoDoServidor, porId: Map<string, Product>): Prod
     tag: g.tag ?? undefined,
     weight: menor.weight,
     weightLabel: menor.weightLabel,
+    productionDays: menor.productionDays,
     sku: '',
     searchTerms: variacoes.map((p) => `${p.sku} ${p.id}`).join(' '),
     group: { id: g.id, code: g.code, axes: g.axes, variants: g.variants },

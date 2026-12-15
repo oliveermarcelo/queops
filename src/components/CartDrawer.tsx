@@ -4,11 +4,12 @@
  */
 
 import React from 'react';
-import { X, ShoppingBag, Trash2, ArrowRight, Minus, Plus, Truck, ShieldCheck, Lock, QrCode } from 'lucide-react';
+import { X, ShoppingBag, Trash2, ArrowRight, Minus, Plus, Truck, ShieldCheck, Lock, QrCode, Hammer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CartItem } from '../types';
 import { safeImageSrc } from '../utils/safeUrl';
 import { brl } from '../utils/currency';
+import { diasDeFabricacao, diasUteis } from '../utils/prazo';
 import { useCatalog } from '../catalog/CatalogContext';
 import ModalShell from './ModalShell';
 
@@ -66,6 +67,11 @@ export default function CartDrawer({
   const pixTemRegra = pixPct > 0 && pixMin > 0;
   const pixLiberado = pixTemRegra && subtotal >= pixMin;
   const pixFaltam = Math.max(0, pixMin - subtotal);
+
+  // Prazo de fabricação da sacola: o da peça mais demorada.
+  const fabricacao = cartItems.reduce(
+    (maior, item) => Math.max(maior, diasDeFabricacao(item.product)), 0,
+  );
 
   return (
     <ModalShell
@@ -179,6 +185,13 @@ export default function CartDrawer({
                           <div className="min-w-0">
                             <span className="text-[9px] font-bold text-primary-blue uppercase tracking-widest block">{item.product.categoryLabel}</span>
                             <h4 className="text-sm font-bold text-gray-800 leading-snug line-clamp-2">{item.product.name}</h4>
+                            {/* Qual peça da sacola é a que estica o prazo. */}
+                            {diasDeFabricacao(item.product) > 0 && (
+                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
+                                <Hammer size={10} aria-hidden="true" />
+                                Fabricação: até {diasUteis(diasDeFabricacao(item.product))}
+                              </span>
+                            )}
                           </div>
                           <button
                             onClick={() => onRemoveItem(item.product.id)}
@@ -245,6 +258,16 @@ export default function CartDrawer({
                 <p className="text-[11px] text-gray-400 pt-1">
                   O frete exato depende do CEP e é calculado na finalização.
                 </p>
+                {/*
+                  Vale o MAIOR prazo, não a soma: as peças são produzidas em
+                  paralelo e seguem juntas. É a mesma regra do servidor.
+                */}
+                {fabricacao > 0 && (
+                  <p id="cart-production-notice" className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-snug">
+                    Sua sacola tem peça de fabricação própria: o pedido é enviado em até{' '}
+                    <strong>{diasUteis(fabricacao)}</strong>, mais o prazo do frete.
+                  </p>
+                )}
               </div>
 
               <button

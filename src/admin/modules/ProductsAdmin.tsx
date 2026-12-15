@@ -733,6 +733,38 @@ function ProductEditor({ initial, menu, onCancel, onSave }: {
             </p>
           )}
 
+          {/*
+            Prazo de fabricação.
+
+            A transportadora conta o prazo a partir da postagem; ela não sabe
+            que a peça ainda vai ser produzida. Este número é somado ao prazo
+            do frete em tudo que o cliente lê. O texto de ajuda diz o efeito
+            na vitrine porque "dias extras" sozinho não deixa claro que o
+            cliente VÊ o número — e é isso que faz a pessoa preencher certo.
+          */}
+          <Field label="Prazo de fabricação (dias úteis) — somado ao prazo do frete">
+            <input
+              id="product-production-days"
+              type="number" step="1" min="0" max="365" inputMode="numeric"
+              value={p.productionDays ?? 0}
+              onChange={(e) => set({
+                productionDays: Math.min(365, Math.max(0, Math.ceil(parseFloat(e.target.value) || 0))),
+              })}
+              className={inputCls}
+            />
+          </Field>
+          <p className="text-[11px] text-gray-500 -mt-2">
+            {(p.productionDays ?? 0) > 0 ? (
+              <>
+                A vitrine avisa que a peça é de fabricação própria e soma{' '}
+                <b>{p.productionDays} {p.productionDays === 1 ? 'dia útil' : 'dias úteis'}</b> ao
+                prazo de entrega, na página do produto, na sacola e no checkout.
+              </>
+            ) : (
+              <>Deixe <b>0</b> para pronta entrega. Use para peças produzidas depois da venda.</>
+            )}
+          </p>
+
           <Field label="Descrição curta (aparece na listagem)">
             <textarea value={p.description} onChange={(e) => set({ description: e.target.value })} rows={2} className={inputCls} />
           </Field>

@@ -19,11 +19,15 @@ import {
   calculateShipping,
   dadosDaTransportadora,
   deliveryDaysFor,
+  diasDeFabricacao,
+  fabricacaoDoCarrinho,
   normalizeCep,
   pesoDoProduto,
   pesoEmGramas,
+  quoteCart,
   ufFromCep,
 } from '../src/pricing.ts';
+import type { Q, Row } from '../src/db.ts';
 import type { ShippingConfig } from '../src/store.ts';
 
 test('CEP → UF', () => {
@@ -286,4 +290,127 @@ test('sem cotação, a transportadora é a que a loja declarou — ou nenhuma', 
 
   // Com a transportadora padrão configurada, ela é quem vai no pedido.
   assert.equal(dadosDaTransportadora(semOpcoes, 'Correios').carrier, 'Correios');
+});
+
+/**
+ * PRAZO DE FABRICAÇÃO.
+ *
+ * Parte do catálogo é de fabricação própria: a peça é produzida depois da
+ * venda. A transportadora só conta os dias a partir da postagem, então sem
+ * este número a loja prometia ao cliente um prazo que já nascia estourado.
+ */
+test('dias de fabricação: o que não é número positivo vira pronta entrega', () => {
+  assert.equal(diasDeFabricacao({ production_days: 5 }), 5);
+  assert.equal(diasDeFabricacao({ production_days: '7' }), 7, 'o MySQL pode devolver texto');
+  assert.equal(diasDeFabricacao({ production_days: 0 }), 0);
+  assert.equal(diasDeFabricacao({ production_days: -3 }), 0, 'negativo não encurta prazo');
+  assert.equal(diasDeFabricacao({ production_days: null }), 0);
+  assert.equal(diasDeFabricacao({ production_days: 'abc' }), 0);
+  assert.equal(diasDeFabricacao({}), 0, 'banco ainda sem a coluna: nada muda');
+  assert.equal(diasDeFabricacao(undefined), 0);
+  assert.equal(diasDeFabricacao({ production_days: 9999 }), 365, 'teto de um ano');
+});
+
+/**
+ * As peças são produzidas em paralelo e seguem na mesma caixa: o pedido sai
+ * quando a mais demorada fica pronta. Somar faria duas peças de 5 dias
+ * prometerem 10 — um prazo que a loja não pratica e que espanta a venda.
+ */
+test('fabricação do carrinho é o MAIOR prazo, não a soma', () => {
+  assert.equal(fabricacaoDoCarrinho([5, 5]), 5);
+  assert.equal(fabricacaoDoCarrinho([0, 3, 10, 2]), 10);
+  assert.equal(fabricacaoDoCarrinho([0, 0]), 0, 'tudo pronta entrega');
+  assert.equal(fabricacaoDoCarrinho([]), 0);
+});
+
+/**
+ * Banco de mentira para a cotação: devolve os produtos pedidos e nenhuma
+ * configuração, o que faz frete, Pix e cupom caírem nos padrões do código.
+ */
+function bancoCom(produtos: Row[]): Q {
+  return {
+    all: async (sql: string, params: unknown[] = []) =>
+      /FROM products/i.test(sql) ? produtos.filter((p) => params.includes(p.id)) : [],
+    one: async () => null,
+    run: async () => 0,
+    lastId: () => 0,
+  };
+}
+
+const FRETE_FIXO = {
+  freteFixado: { cost: 20, label: 'Entrega padrão', reason: 'default' as const, option: '' },
+};
+
+test('cotação soma a fabricação ao prazo do transporte', async () => {
+  const banco = bancoCom([
+    { id: 'pronta', name: 'Cristal', price: 50, stock: 10, active: 1, production_days: 0 },
+    { id: 'feita', name: 'Pirâmide de cobre', price: 300, stock: 10, active: 1, production_days: 5 },
+    { id: 'lenta', name: 'Pirâmide grande', price: 900, stock: 10, active: 1, production_days: 12 },
+  ]);
+
+  // Só pronta entrega: nada muda em relação ao que a loja fazia.
+  const semFabricacao = await quoteCart(
+    [{ productId: 'pronta', quantity: 2 }], '', '01310-100', '', 'card', banco, FRETE_FIXO,
+  );
+  assert.equal(semFabricacao.productionDays, 0);
+  assert.equal(semFabricacao.deliveryDays, 3, 'SP em 3 dias');
+  assert.equal(semFabricacao.totalDays, 3, 'sem fabricação, o total é o transporte');
+
+  // Uma peça de fabricação própria: 3 de transporte + 5 de fabricação.
+  const comFabricacao = await quoteCart(
+    [{ productId: 'pronta', quantity: 1 }, { productId: 'feita', quantity: 3 }],
+    '', '01310-100', '', 'card', banco, FRETE_FIXO,
+  );
+  assert.equal(comFabricacao.productionDays, 5, 'quantidade não multiplica o prazo');
+  assert.equal(comFabricacao.deliveryDays, 3, 'o transporte continua limpo, para o ERP');
+  assert.equal(comFabricacao.totalDays, 8);
+  assert.deepEqual(
+    comFabricacao.items.map((i) => [i.productId, i.productionDays]),
+    [['pronta', 0], ['feita', 5]],
+    'cada item diz o próprio prazo, para a tela apontar qual peça demora',
+  );
+
+  // Duas peças de fabricação: vale a mais demorada.
+  const duas = await quoteCart(
+    [{ productId: 'feita', quantity: 1 }, { productId: 'lenta', quantity: 1 }],
+    '', '01310-100', '', 'card', banco, FRETE_FIXO,
+  );
+  assert.equal(duas.productionDays, 12);
+  assert.equal(duas.totalDays, 15);
+});
+
+/**
+ * Peça removida da sacola por falta de estoque não pode esticar o prazo de um
+ * pedido em que ela não está.
+ */
+test('item sem estoque não conta para a fabricação', async () => {
+  const banco = bancoCom([
+    { id: 'pronta', name: 'Cristal', price: 50, stock: 10, active: 1, production_days: 0 },
+    { id: 'esgotada', name: 'Sob encomenda', price: 300, stock: 0, active: 1, production_days: 20 },
+  ]);
+  const cotacao = await quoteCart(
+    [{ productId: 'pronta', quantity: 1 }, { productId: 'esgotada', quantity: 1 }],
+    '', '01310-100', '', 'card', banco, FRETE_FIXO,
+  );
+  assert.equal(cotacao.items.length, 1);
+  assert.equal(cotacao.productionDays, 0);
+  assert.equal(cotacao.totalDays, 3);
+});
+
+/**
+ * O prazo da transportadora escolhida vale mais que a estimativa por região —
+ * e os dados que vão para o ERP continuam sendo só o transporte.
+ */
+test('dados da transportadora não carregam a fabricação', () => {
+  const cotacao = {
+    shippingOptions: [
+      { id: 'correios:03298', label: 'PAC', carrier: 'Correios', price: 26.6, days: 7,
+        source: 'correios' as const },
+    ],
+    shippingChoice: 'correios:03298',
+    deliveryDays: 3,
+  };
+  const t = dadosDaTransportadora(cotacao);
+  assert.equal(t.minDays, 7);
+  assert.equal(t.maxDays, 7, 'shippingMaxDays é o prazo da transportadora, sem fabricação');
 });

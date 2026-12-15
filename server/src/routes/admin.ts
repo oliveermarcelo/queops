@@ -21,6 +21,7 @@ import {
   produtosSemCategoria, reaplicarCodigo, registrarCodigoOrfao,
 } from '../erp-categorias.ts';
 import { destravarCampos, travarCamposEditados } from '../erp-produtos.ts';
+import { diasDeFabricacao } from '../fabricacao.ts';
 import {
   body, bodyBool, bodyFloat, bodyInt, bodyStr, brl, digits, iso, jsonOk, queryStr,
 } from '../http.ts';
@@ -532,14 +533,15 @@ adminRoutes.post('/products', h(async (req, res) => {
   await q.run(
     `INSERT INTO products (
         id, sku, name, category, subcategory, category_label, description, long_description,
-        price, old_price, stock, image, tag, weight_kg, weight, ingredients, highlight, active
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        price, old_price, stock, image, tag, weight_kg, weight, production_days,
+        ingredients, highlight, active
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON DUPLICATE KEY UPDATE
         sku=VALUES(sku), name=VALUES(name), category=VALUES(category), subcategory=VALUES(subcategory),
         category_label=VALUES(category_label), description=VALUES(description),
         long_description=VALUES(long_description), price=VALUES(price), old_price=VALUES(old_price),
         stock=VALUES(stock), image=VALUES(image), tag=VALUES(tag), weight_kg=VALUES(weight_kg),
-        weight=VALUES(weight),
+        weight=VALUES(weight), production_days=VALUES(production_days),
         ingredients=VALUES(ingredients), highlight=VALUES(highlight), active=VALUES(active)`,
     [
       id,
@@ -560,6 +562,14 @@ adminRoutes.post('/products', h(async (req, res) => {
       Math.max(0, Math.round(bodyFloat(b, 'weight') * 1000) / 1000),
       // Rótulo de medida da vitrine, texto.
       bodyStr(b, 'weightLabel', '', 120),
+      /*
+       * Dias úteis de fabricação. Sem o campo no corpo, mantém o que estava:
+       * uma tela antiga do painel, aberta desde antes da atualização, salva o
+       * produto sem conhecer o campo — e não pode zerar o prazo por isso.
+       */
+      b.productionDays === undefined
+        ? diasDeFabricacao(atual ?? undefined)
+        : diasDeFabricacao({ production_days: Math.ceil(bodyFloat(b, 'productionDays', 0)) }),
       bodyStr(b, 'ingredients', '', 2000),
       bodyBool(b, 'highlight') ? 1 : 0,
       // Sem `active` no corpo, mantém o estado atual: salvar uma edição de
