@@ -1069,6 +1069,27 @@ var init_erp_categorias = __esm({
   }
 });
 
+// server/src/fabricacao.ts
+function diasDeFabricacao(linha) {
+  const n = Math.trunc(Number(linha?.production_days ?? 0));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(n, FABRICACAO_MAX_DIAS);
+}
+function fabricacaoDoCarrinho(dias) {
+  let maior = 0;
+  for (const d of dias) if (d > maior) maior = d;
+  return maior;
+}
+var FABRICACAO_MAX_DIAS;
+var init_fabricacao = __esm({
+  "server/src/fabricacao.ts"() {
+    "use strict";
+    FABRICACAO_MAX_DIAS = 365;
+    __name(diasDeFabricacao, "diasDeFabricacao");
+    __name(fabricacaoDoCarrinho, "fabricacaoDoCarrinho");
+  }
+});
+
 // server/src/variacoes.ts
 async function carregarGrupos(opcoes = {}) {
   const { apenasAtivos = false, exec = q } = opcoes;
@@ -1777,6 +1798,8 @@ function productRowToApi(r, codigos, galeria) {
   if (r.tag) out.tag = r.tag;
   if (r.ingredients) out.ingredients = r.ingredients;
   if (r.highlight) out.highlight = true;
+  const fabricacao = diasDeFabricacao(r);
+  if (fabricacao > 0) out.productionDays = fabricacao;
   const travados = String(r.locked_fields ?? "").split(",").filter((x) => x !== "");
   if (travados.length > 0) out.lockedFields = travados;
   if (codigos !== void 0) {
@@ -2046,6 +2069,14 @@ function orderRowToApi(r, items, invoices = []) {
     shippingMinDays: Number(r.shipping_min_days) || 0,
     shippingMaxDays: Number(r.shipping_max_days) || 0,
     /*
+     * Dias úteis de FABRICAÇÃO do pedido, como valiam na compra. 0 = não há.
+     *
+     * Separado de propósito: `shippingMinDays`/`shippingMaxDays` são o prazo
+     * da transportadora, contado da postagem. Quem precisa da data prometida
+     * ao cliente lê `deliveryEta`, que já soma os dois.
+     */
+    productionDays: Number(r.production_days) || 0,
+    /*
      * Custo do frete PARA A LOJA, separado do que foi cobrado do cliente.
      *
      * Hoje os dois são iguais e é isso que sai. Null significa "a loja não
@@ -2253,6 +2284,7 @@ var init_store = __esm({
     init_crypto();
     init_db();
     init_erp_categorias();
+    init_fabricacao();
     init_variacoes();
     init_http();
     init_notas();
@@ -4597,12 +4629,15 @@ init_erp_categorias();
 // server/src/erp-produtos.ts
 init_db();
 init_erp_categorias();
+init_fabricacao();
 init_http();
 
 // server/src/pricing.ts
 init_db();
 init_http();
+init_fabricacao();
 init_store();
+init_fabricacao();
 function normalizeCep(cep) {
   const d = String(cep ?? "").replace(/\D/g, "");
   return d.length === 8 ? d : "";
@@ -4973,6 +5008,8 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
       total: 0,
       uf,
       deliveryDays: deliveryDaysFor(uf),
+      productionDays: 0,
+      totalDays: deliveryDaysFor(uf),
       issues: ["Sacola vazia."]
     };
   }
@@ -5017,10 +5054,12 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
       quantity: qty,
       unitPrice: unit,
       lineTotal: round2(unit * qty),
-      image: String(p.image ?? "")
+      image: String(p.image ?? ""),
+      productionDays: diasDeFabricacao(p)
     });
   }
   subtotal = round2(subtotal);
+  const productionDays = fabricacaoDoCarrinho(items.map((i) => i.productionDays));
   const ship = calculateShipping(await getShipping(exec), subtotal, uf, cep);
   const diagnosticoFrete = { motivo: "" };
   let shippingOptions = [];
@@ -5064,6 +5103,8 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
   const pixFaltam = pixPct > 0 && pixMinOrder > 0 && !pixLiberado ? round2(pixMinOrder - subtotal) : 0;
   const discount = round2(couponDiscount + pixDiscount);
   const total = round2(Math.max(0, subtotal - discount) + ship.cost);
+  const opcaoUsada = shippingOptions.find((o) => o.id === shippingChoice);
+  const transitDays = opcaoUsada !== void 0 && opcaoUsada.days > 0 ? opcaoUsada.days : deliveryDaysFor(uf);
   return {
     items,
     subtotal,
@@ -5089,6 +5130,8 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
     total,
     uf,
     deliveryDays: deliveryDaysFor(uf),
+    productionDays,
+    totalDays: transitDays + productionDays,
     issues
   };
 }
@@ -5112,6 +5155,8 @@ var CAMPOS = {
   // medida da vitrine é outro campo, `weightLabel`.
   weight: "weight_kg",
   weightLabel: "weight",
+  // Dias úteis de fabricação (0 = pronta entrega). Somado ao prazo do frete.
+  productionDays: "production_days",
   tag: "tag",
   ingredients: "ingredients",
   highlight: "highlight",
@@ -5232,6 +5277,42 @@ function converter(campo, valor2) {
       return texto(500);
     case "weightLabel":
       return texto(120);
+    /*
+     * `productionDays` é o prazo de fabricação em DIAS ÚTEIS, inteiro.
+     *
+     * Vazio e nulo valem zero (pronta entrega): é assim que se desliga o prazo
+     * de um produto, e recusar obrigaria o ERP a saber mandar 0 em vez de nada.
+     *
+     * Fração é arredondada PARA CIMA, com aviso. Arredondar para baixo
+     * prometeria a entrega um dia antes do que a fábrica consegue — e prazo
+     * estourado é reclamação certa, enquanto um dia de folga ninguém nota.
+     */
+    case "productionDays": {
+      if (valor2 === null || valor2 === void 0 || String(valor2).trim() === "") {
+        return { valor: 0 };
+      }
+      const n = Number(String(valor2).trim().replace(",", "."));
+      if (!Number.isFinite(n) || n < 0) {
+        return {
+          valor: null,
+          erro: "productionDays precisa ser um n\xFAmero de dias maior ou igual a zero"
+        };
+      }
+      if (n > FABRICACAO_MAX_DIAS) {
+        return {
+          valor: null,
+          erro: `productionDays ${n} passa do limite de ${FABRICACAO_MAX_DIAS} dias. A unidade esperada \xE9 DIA \xDATIL.`
+        };
+      }
+      const dias = Math.ceil(n);
+      if (dias !== n) {
+        return {
+          valor: dias,
+          aviso: `productionDays ${n} foi arredondado para ${dias}: o prazo \xE9 em dias inteiros.`
+        };
+      }
+      return { valor: dias };
+    }
     case "highlight":
     case "active":
       return { valor: valor2 === true || valor2 === 1 || valor2 === "1" || valor2 === "true" ? 1 : 0 };
@@ -5423,6 +5504,7 @@ async function destravarCampos(id, campos, exec = q) {
 __name(destravarCampos, "destravarCampos");
 
 // server/src/routes/admin.ts
+init_fabricacao();
 init_http();
 init_variacoes();
 init_providers();
@@ -5829,14 +5911,15 @@ adminRoutes.post("/products", h(async (req, res) => {
   await q.run(
     `INSERT INTO products (
         id, sku, name, category, subcategory, category_label, description, long_description,
-        price, old_price, stock, image, tag, weight_kg, weight, ingredients, highlight, active
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        price, old_price, stock, image, tag, weight_kg, weight, production_days,
+        ingredients, highlight, active
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON DUPLICATE KEY UPDATE
         sku=VALUES(sku), name=VALUES(name), category=VALUES(category), subcategory=VALUES(subcategory),
         category_label=VALUES(category_label), description=VALUES(description),
         long_description=VALUES(long_description), price=VALUES(price), old_price=VALUES(old_price),
         stock=VALUES(stock), image=VALUES(image), tag=VALUES(tag), weight_kg=VALUES(weight_kg),
-        weight=VALUES(weight),
+        weight=VALUES(weight), production_days=VALUES(production_days),
         ingredients=VALUES(ingredients), highlight=VALUES(highlight), active=VALUES(active)`,
     [
       id,
@@ -5857,6 +5940,12 @@ adminRoutes.post("/products", h(async (req, res) => {
       Math.max(0, Math.round(bodyFloat(b, "weight") * 1e3) / 1e3),
       // Rótulo de medida da vitrine, texto.
       bodyStr(b, "weightLabel", "", 120),
+      /*
+       * Dias úteis de fabricação. Sem o campo no corpo, mantém o que estava:
+       * uma tela antiga do painel, aberta desde antes da atualização, salva o
+       * produto sem conhecer o campo — e não pode zerar o prazo por isso.
+       */
+      b.productionDays === void 0 ? diasDeFabricacao(atual ?? void 0) : diasDeFabricacao({ production_days: Math.ceil(bodyFloat(b, "productionDays", 0)) }),
       bodyStr(b, "ingredients", "", 2e3),
       bodyBool(b, "highlight") ? 1 : 0,
       // Sem `active` no corpo, mantém o estado atual: salvar uma edição de
@@ -7104,6 +7193,7 @@ publicRoutes.post("/orders", h(async (req, res) => {
     option: previa.shippingChoice ?? ""
   };
   const transporte = dadosDaTransportadora(previa, (await getShipping()).defaultCarrier ?? "");
+  const diasAteEntrega = /* @__PURE__ */ __name((fabricacao) => (transporte.maxDays || etaDays) + fabricacao, "diasAteEntrega");
   let gravado;
   try {
     gravado = await transaction(async (tx) => {
@@ -7140,11 +7230,11 @@ publicRoutes.post("/orders", h(async (req, res) => {
             ship_cep, ship_street, ship_number, ship_complement, ship_neighborhood, ship_city, ship_state,
             delivery_eta, shipping_service,
             shipping_carrier, shipping_service_code, shipping_service_name,
-            shipping_min_days, shipping_max_days, shipping_cost_owner,
+            shipping_min_days, shipping_max_days, production_days, shipping_cost_owner,
             discount_coupon, discount_payment, customer_note,
             ship_recipient, ship_phone, ship_country, currency,
             payment_installments, payment_status, fulfillment_status
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           id,
           customerId,
@@ -7167,7 +7257,7 @@ publicRoutes.post("/orders", h(async (req, res) => {
           bodyStr(endereco, "neighborhood", "", 120),
           bodyStr(endereco, "city", "", 120),
           uf,
-          dateSP(etaDays),
+          dateSP(diasAteEntrega(quote2.productionDays)),
           // Por onde a encomenda vai: sem isto, a lojista tem o valor do frete
           // e nenhuma pista de qual transportadora o cliente escolheu.
           quote2.shippingLabel.slice(0, 120),
@@ -7177,6 +7267,9 @@ publicRoutes.post("/orders", h(async (req, res) => {
           // Prazo mínimo e máximo: a cotação dá um número só, que é o teto.
           transporte.minDays || etaDays,
           transporte.maxDays || etaDays,
+          // Fabricação, separada do transporte: os dois campos acima continuam
+          // sendo só o prazo da transportadora, que é o que o ERP espera neles.
+          quote2.productionDays,
           /*
            * Custo do frete para a loja. Hoje é o mesmo que o cliente pagou —
            * a loja não subsidia. Gravado separado porque no dia em que
@@ -7345,7 +7438,9 @@ publicRoutes.post("/orders", h(async (req, res) => {
       shipping: quote.shipping,
       discount: quote.discount,
       payment,
-      deliveryEta: dateBR(etaDays),
+      deliveryEta: dateBR(diasAteEntrega(quote.productionDays)),
+      /** Dias úteis de fabricação já incluídos na previsão acima. 0 = não há. */
+      productionDays: quote.productionDays,
       /** "Jadlog · .Package — até 5 dias úteis": o que o cliente escolheu. */
       shippingLabel: quote.shippingLabel,
       // O que a tela precisa para não afirmar "pago" quando ainda não está:

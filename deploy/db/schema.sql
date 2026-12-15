@@ -223,6 +223,18 @@ CREATE TABLE IF NOT EXISTS products (
   -- Já serviu de peso, e o frete tentava achar o número no meio da frase. Hoje
   -- é só rótulo: quem manda no frete é weight_kg.
   weight            VARCHAR(120)  NOT NULL DEFAULT '',
+  -- Prazo de FABRICAÇÃO da peça, em dias úteis. 0 = pronta entrega.
+  --
+  -- Parte do catálogo é de fabricação própria: a peça é produzida depois da
+  -- venda, e só então é despachada. A transportadora não sabe disso — o prazo
+  -- que ela cota começa na postagem. Sem este número, a loja prometia ao
+  -- cliente só o prazo do frete, e o atraso já vinha contratado na compra.
+  --
+  -- É somado ao prazo do frete em tudo que o cliente lê (página do produto,
+  -- sacola, checkout e previsão de entrega do pedido). Num carrinho com várias
+  -- peças vale o MAIOR prazo, não a soma: elas são produzidas em paralelo e
+  -- saem juntas, na mesma caixa.
+  production_days   INT           NOT NULL DEFAULT 0,
   ingredients       TEXT          NULL,
   highlight         TINYINT(1)    NOT NULL DEFAULT 0,
   active            TINYINT(1)    NOT NULL DEFAULT 1,
@@ -470,6 +482,11 @@ CREATE TABLE IF NOT EXISTS orders (
   shipping_service_name VARCHAR(80) NOT NULL DEFAULT '',
   shipping_min_days INT         NOT NULL DEFAULT 0,
   shipping_max_days INT         NOT NULL DEFAULT 0,
+  -- Dias de fabricação que valiam NA HORA DA COMPRA (o maior entre os itens).
+  -- Fica gravado no pedido porque o cadastro do produto muda depois, e o que
+  -- foi prometido ao cliente não pode mudar junto. Já está somado em
+  -- delivery_eta; shipping_min_days/max_days continuam sendo só o transporte.
+  production_days   INT         NOT NULL DEFAULT 0,
   shipping_cost_owner DECIMAL(10,2) NULL,
   tracking_url    VARCHAR(300)  NOT NULL DEFAULT '',
   -- Etiqueta emitida pelo provedor de frete (hoje, a Envia).

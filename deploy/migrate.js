@@ -299,6 +299,13 @@ var init_http = __esm({
   }
 });
 
+// server/src/fabricacao.ts
+var init_fabricacao = __esm({
+  "server/src/fabricacao.ts"() {
+    "use strict";
+  }
+});
+
 // server/src/erp-categorias.ts
 var init_erp_categorias = __esm({
   "server/src/erp-categorias.ts"() {
@@ -344,6 +351,7 @@ var init_store = __esm({
     init_crypto();
     init_db();
     init_erp_categorias();
+    init_fabricacao();
     init_variacoes();
     init_http();
     init_notas();
@@ -450,7 +458,9 @@ init_http();
 // server/src/pricing.ts
 init_db();
 init_http();
+init_fabricacao();
 init_store();
+init_fabricacao();
 function pesoEmGramas(texto, padrao = 500) {
   const m = texto.match(/([\d.,]+)\s*(kg|g|gramas?|quilos?)?/i);
   if (!m) return padrao;
