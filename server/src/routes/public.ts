@@ -349,6 +349,21 @@ publicRoutes.post('/orders', h(async (req, res) => {
    */
   const transporte = dadosDaTransportadora(previa, (await getShipping()).defaultCarrier ?? '');
 
+  /*
+   * PREVISÃO DE ENTREGA = transporte + fabricação.
+   *
+   * O transporte é o prazo da opção que o cliente escolheu; sem cotação, a
+   * estimativa por região. A fabricação é o maior prazo entre as peças do
+   * pedido (ver `fabricacaoDoCarrinho`) e é lida da cotação de DENTRO da
+   * transação, a mesma que define preço e estoque — por isso esta função
+   * recebe o número, em vez de usar o da `previa`.
+   *
+   * A data prometida na tela de confirmação e a gravada em `delivery_eta` saem
+   * daqui, as duas: são a mesma promessa e não podem divergir.
+   */
+  const diasAteEntrega = (fabricacao: number): number =>
+    (transporte.maxDays || etaDays) + fabricacao;
+
   let gravado: { orderId: string; quote: Awaited<ReturnType<typeof quoteCart>> };
 
   try {
@@ -405,11 +420,11 @@ publicRoutes.post('/orders', h(async (req, res) => {
             ship_cep, ship_street, ship_number, ship_complement, ship_neighborhood, ship_city, ship_state,
             delivery_eta, shipping_service,
             shipping_carrier, shipping_service_code, shipping_service_name,
-            shipping_min_days, shipping_max_days, shipping_cost_owner,
+            shipping_min_days, shipping_max_days, production_days, shipping_cost_owner,
             discount_coupon, discount_payment, customer_note,
             ship_recipient, ship_phone, ship_country, currency,
             payment_installments, payment_status, fulfillment_status
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           id, customerId, name, email, phone, cpf,
           quote.subtotal, quote.shipping, quote.discount, quote.total,
@@ -417,7 +432,7 @@ publicRoutes.post('/orders', h(async (req, res) => {
           cep, bodyStr(endereco, 'street', '', 160), bodyStr(endereco, 'number', '', 20),
           bodyStr(endereco, 'complement', '', 120), bodyStr(endereco, 'neighborhood', '', 120),
           bodyStr(endereco, 'city', '', 120), uf,
-          dateSP(etaDays),
+          dateSP(diasAteEntrega(quote.productionDays)),
           // Por onde a encomenda vai: sem isto, a lojista tem o valor do frete
           // e nenhuma pista de qual transportadora o cliente escolheu.
           quote.shippingLabel.slice(0, 120),
@@ -425,6 +440,9 @@ publicRoutes.post('/orders', h(async (req, res) => {
           transporte.serviceName.slice(0, 80),
           // Prazo mínimo e máximo: a cotação dá um número só, que é o teto.
           transporte.minDays || etaDays, transporte.maxDays || etaDays,
+          // Fabricação, separada do transporte: os dois campos acima continuam
+          // sendo só o prazo da transportadora, que é o que o ERP espera neles.
+          quote.productionDays,
           /*
            * Custo do frete para a loja. Hoje é o mesmo que o cliente pagou —
            * a loja não subsidia. Gravado separado porque no dia em que
@@ -633,7 +651,9 @@ publicRoutes.post('/orders', h(async (req, res) => {
       shipping: quote.shipping,
       discount: quote.discount,
       payment,
-      deliveryEta: dateBR(etaDays),
+      deliveryEta: dateBR(diasAteEntrega(quote.productionDays)),
+      /** Dias úteis de fabricação já incluídos na previsão acima. 0 = não há. */
+      productionDays: quote.productionDays,
       /** "Jadlog · .Package — até 5 dias úteis": o que o cliente escolheu. */
       shippingLabel: quote.shippingLabel,
       // O que a tela precisa para não afirmar "pago" quando ainda não está:

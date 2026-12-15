@@ -30,6 +30,14 @@ export interface Product {
   /** Medida/formato exibido na vitrine, ex.: 'Base 15cm · cobre'. Só texto. */
   weightLabel?: string;
   /**
+   * Dias úteis de FABRICAÇÃO da peça. Ausente ou 0 = pronta entrega.
+   *
+   * Parte do catálogo é de fabricação própria: a peça é produzida depois da
+   * venda. Este prazo é somado ao do frete em tudo que o cliente lê — a
+   * transportadora só conta os dias a partir da postagem.
+   */
+  productionDays?: number;
+  /**
    * Fotos extras, além da capa (`image`), na ordem de exibição.
    *
    * A capa NÃO entra aqui: ela é usada sozinha na vitrine, no carrinho e no

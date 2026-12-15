@@ -12,6 +12,7 @@
 
 import { placeholders, q, type Q } from './db.ts';
 import { brl, round2 } from './http.ts';
+import { diasDeFabricacao, fabricacaoDoCarrinho } from './fabricacao.ts';
 import { getSettings, getShipping, type ShippingConfig } from './store.ts';
 
 /** Normaliza um CEP para 8 dígitos ou devolve '' se não for válido. */
@@ -65,6 +66,8 @@ export function deliveryDaysFor(uf: string): number {
       return 8;
   }
 }
+
+export { diasDeFabricacao, fabricacaoDoCarrinho, FABRICACAO_MAX_DIAS } from './fabricacao.ts';
 
 export interface ShippingResult {
   cost: number;
@@ -268,6 +271,8 @@ export interface QuoteItem {
   unitPrice: number;
   lineTotal: number;
   image: string;
+  /** Dias úteis de fabricação desta peça. 0 = pronta entrega. */
+  productionDays: number;
 }
 
 /**
@@ -312,7 +317,27 @@ export interface Quote {
   discount: number;
   total: number;
   uf: string;
+  /** Prazo do TRANSPORTE estimado pela região — sem a fabricação. */
   deliveryDays: number;
+  /**
+   * Dias úteis de fabricação do pedido: o maior entre os itens. 0 quando tudo
+   * é pronta entrega.
+   *
+   * Vai separado do transporte, e não embutido em `days` de cada opção, por
+   * dois motivos. O ERP e a etiqueta precisam do prazo da TRANSPORTADORA
+   * limpo — é ele que vai em `shippingMinDays`/`shippingMaxDays`. E a tela
+   * precisa explicar a conta ao cliente: "7 de transporte + 5 de fabricação"
+   * convence; um 12 sem origem parece frete lento.
+   */
+  productionDays: number;
+  /**
+   * O prazo que o cliente deve ler: transporte + fabricação.
+   *
+   * O transporte é o da opção que está valendo; sem cotação (frete pela
+   * tabela do painel) ou sem prazo informado, é a estimativa por região. Sai
+   * calculado daqui para a vitrine não refazer a conta por conta própria.
+   */
+  totalDays: number;
   issues: string[];
 }
 
@@ -724,7 +749,8 @@ export async function quoteCart(
       items: [], subtotal: 0, shipping: 0, shippingLabel: '',
       couponDiscount: 0, couponCode: null, couponError: null,
       pixDiscount: 0, discount: 0, total: 0, uf,
-      deliveryDays: deliveryDaysFor(uf), issues: ['Sacola vazia.'],
+      deliveryDays: deliveryDaysFor(uf), productionDays: 0,
+      totalDays: deliveryDaysFor(uf), issues: ['Sacola vazia.'],
     };
   }
 
@@ -772,10 +798,15 @@ export async function quoteCart(
       unitPrice: unit,
       lineTotal: round2(unit * qty),
       image: String(p.image ?? ''),
+      productionDays: diasDeFabricacao(p),
     });
   }
 
   subtotal = round2(subtotal);
+
+  // Só os itens que FICARAM na sacola contam: peça removida por falta de
+  // estoque não pode esticar o prazo de um pedido em que ela não está.
+  const productionDays = fabricacaoDoCarrinho(items.map((i) => i.productionDays));
 
   // ---- 2. Frete -----------------------------------------------------------
   const ship = calculateShipping(await getShipping(exec), subtotal, uf, cep);
@@ -869,6 +900,17 @@ export async function quoteCart(
   const discount = round2(couponDiscount + pixDiscount);
   const total = round2(Math.max(0, subtotal - discount) + ship.cost);
 
+  /*
+   * Prazo do transporte que está valendo: o da opção escolhida, quando ela
+   * informou um; senão, a estimativa por região. É a mesma regra de
+   * `dadosDaTransportadora`, de propósito — o pedido grava por lá, e a tela
+   * não pode prometer um número diferente do que vai para o banco.
+   */
+  const opcaoUsada = shippingOptions.find((o) => o.id === shippingChoice);
+  const transitDays = opcaoUsada !== undefined && opcaoUsada.days > 0
+    ? opcaoUsada.days
+    : deliveryDaysFor(uf);
+
   return {
     items,
     subtotal,
@@ -894,6 +936,8 @@ export async function quoteCart(
     total,
     uf,
     deliveryDays: deliveryDaysFor(uf),
+    productionDays,
+    totalDays: transitDays + productionDays,
     issues,
   };
 }

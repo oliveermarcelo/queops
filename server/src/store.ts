@@ -6,6 +6,7 @@
 import { decryptPayload } from './crypto.ts';
 import { placeholders, q, type Q, type Row } from './db.ts';
 import { codigoNoMapa, mapaDeCodigos } from './erp-categorias.ts';
+import { diasDeFabricacao } from './fabricacao.ts';
 import { agrupamentoDeProdutos } from './variacoes.ts';
 import { iso, round2 } from './http.ts';
 import { COLUNAS_DA_NOTA, invoiceRowToApi } from './notas.ts';
@@ -323,6 +324,13 @@ export function productRowToApi(
   if (r.tag) out.tag = r.tag;
   if (r.ingredients) out.ingredients = r.ingredients;
   if (r.highlight) out.highlight = true;
+  /*
+   * Dias úteis de fabricação. Só sai quando existe: a maior parte do catálogo
+   * é pronta entrega, e um `productionDays: 0` em cada produto seria ruído em
+   * toda resposta. Ausente significa zero — para a vitrine e para o ERP.
+   */
+  const fabricacao = diasDeFabricacao(r);
+  if (fabricacao > 0) out.productionDays = fabricacao;
   /*
    * Campos travados contra o ERP (ver erp-produtos.ts). Só aparece quando há
    * algum: um array vazio em cada um dos 1.400 produtos seria ruído em toda
@@ -823,6 +831,14 @@ export function orderRowToApi(r: Row, items: Row[], invoices: Row[] = []): Recor
     shippingServiceName: vazioOuNulo(r.shipping_service_name),
     shippingMinDays: Number(r.shipping_min_days) || 0,
     shippingMaxDays: Number(r.shipping_max_days) || 0,
+    /*
+     * Dias úteis de FABRICAÇÃO do pedido, como valiam na compra. 0 = não há.
+     *
+     * Separado de propósito: `shippingMinDays`/`shippingMaxDays` são o prazo
+     * da transportadora, contado da postagem. Quem precisa da data prometida
+     * ao cliente lê `deliveryEta`, que já soma os dois.
+     */
+    productionDays: Number(r.production_days) || 0,
     /*
      * Custo do frete PARA A LOJA, separado do que foi cobrado do cliente.
      *

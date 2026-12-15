@@ -112,3 +112,37 @@ test('weightLabel é só rótulo de vitrine', () => {
   assert.equal(converter('weightLabel', 'Base 15cm · cobre').valor, 'Base 15cm · cobre');
   assert.equal(converter('weightLabel', '').valor, '');
 });
+
+/**
+ * Prazo de fabricação.
+ *
+ * É somado ao prazo de entrega que o cliente lê. Errar para menos é prometer
+ * uma data que a fábrica não cumpre — por isso fração sobe, nunca desce.
+ */
+test('productionDays é número inteiro de dias úteis', () => {
+  assert.deepEqual(converter('productionDays', 5), { valor: 5 });
+  assert.deepEqual(converter('productionDays', '10'), { valor: 10 });
+  assert.deepEqual(converter('productionDays', 0), { valor: 0 });
+});
+
+test('productionDays vazio ou nulo desliga o prazo: pronta entrega', () => {
+  assert.deepEqual(converter('productionDays', ''), { valor: 0 });
+  assert.deepEqual(converter('productionDays', null), { valor: 0 });
+  assert.deepEqual(converter('productionDays', undefined), { valor: 0 });
+});
+
+test('productionDays fracionado sobe para o dia inteiro, com aviso', () => {
+  const r = converter('productionDays', 2.5);
+  assert.equal(r.valor, 3);
+  assert.match(String(r.aviso), /arredondado para 3/);
+});
+
+test('productionDays negativo, texto ou absurdo é erro', () => {
+  assert.equal(converter('productionDays', -1).erro !== undefined, true);
+  assert.equal(converter('productionDays', 'uma semana').erro !== undefined, true);
+  assert.match(String(converter('productionDays', 5000).erro), /365/);
+});
+
+test('productionDays pode ser travado pelo painel, como preço e estoque', () => {
+  assert.equal(serializarTravas(['productionDays', 'price']), 'price,productionDays');
+});
