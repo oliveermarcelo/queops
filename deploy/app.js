@@ -1242,7 +1242,7 @@ function problemaNosEixos(eixos) {
     const opcoes = (e.options ?? []).map((o) => String(o ?? "").trim()).filter((o) => o !== "");
     if (opcoes.length === 0) return `O eixo "${nome}" precisa de pelo menos uma op\xE7\xE3o.`;
     if (opcoes.length > LIMITE_DE_OPCOES) {
-      return `O eixo "${nome}" passou de ${LIMITE_DE_OPCOES} op\xE7\xF5es.`;
+      return `O eixo "${nome}" tem ${opcoes.length} op\xE7\xF5es, e o m\xE1ximo \xE9 ${LIMITE_DE_OPCOES}. Op\xE7\xF5es que nenhuma varia\xE7\xE3o usa tamb\xE9m contam \u2014 remova as que sobraram.`;
     }
     const vistas = /* @__PURE__ */ new Set();
     for (const o of opcoes) {
@@ -1442,7 +1442,7 @@ var init_variacoes = __esm({
     init_db();
     init_erp_categorias();
     LIMITE_DE_EIXOS = 4;
-    LIMITE_DE_OPCOES = 60;
+    LIMITE_DE_OPCOES = 80;
     LIMITE_DE_VARIACOES = 400;
     __name(carregarGrupos, "carregarGrupos");
     __name(grupoParaApi, "grupoParaApi");
