@@ -32,6 +32,13 @@ const msgDoErro = (e: unknown) =>
   e instanceof Error ? e.message : 'Não foi possível salvar o grupo.';
 
 interface EixoEmEdicao { name: string; options: string[] }
+
+/**
+ * Máximo de opções por eixo. O servidor é a autoridade (`LIMITE_DE_OPCOES` em
+ * server/src/variacoes.ts); este número existe para a tela avisar antes de
+ * salvar. Um teste compara os dois arquivos.
+ */
+const LIMITE_DE_OPCOES = 80;
 interface VariacaoEmEdicao { productId: string; values: Record<string, string> }
 
 const grupoEmBranco = (): ProductGroupAdmin => ({
@@ -469,6 +476,7 @@ function EditorDeGrupo({ grupo, onFechar }: { grupo: ProductGroupAdmin; onFechar
                   <div className="mt-2">
                     <OpcoesDoEixo
                       opcoes={e.options}
+                      emUso={new Set(variacoes.map((v) => (v.values[e.name] ?? '').toLowerCase()))}
                       onMudar={(opcoes) => setEixos((x) => x.map(
                         (y, j) => (j === i ? { ...y, options: opcoes } : y),
                       ))}
@@ -624,11 +632,23 @@ function EditorDeGrupo({ grupo, onFechar }: { grupo: ProductGroupAdmin; onFechar
 }
 
 /** As opções de um eixo, em pastilhas, na ordem em que aparecem no seletor. */
-function OpcoesDoEixo({ opcoes, onMudar }: {
+function OpcoesDoEixo({ opcoes, emUso, onMudar }: {
   opcoes: string[];
+  /** Opções (em minúsculas) que alguma variação do grupo usa. */
+  emUso: Set<string>;
   onMudar: (opcoes: string[]) => void;
 }) {
   const [nova, setNova] = useState('');
+
+  /*
+   * O limite é de OPÇÕES do eixo, não de variações — e as duas contas
+   * divergem quando sobra opção sem variação (uma variação removida deixa a
+   * opção dela para trás). A tela só mostrava o número de variações, então a
+   * loja via "59" e levava um erro falando em 60. Aqui as duas contas ficam à
+   * vista, e a opção que sobra aparece marcada.
+   */
+  const semUso = opcoes.filter((o) => !emUso.has(o.toLowerCase()));
+  const cheio = opcoes.length >= LIMITE_DE_OPCOES;
 
   const adicionar = () => {
     const valor = nova.trim();
@@ -636,26 +656,37 @@ function OpcoesDoEixo({ opcoes, onMudar }: {
       setNova('');
       return;
     }
+    if (cheio) return; // o texto fica no campo; o aviso abaixo diz o porquê
     onMudar([...opcoes, valor]);
     setNova('');
   };
 
   return (
+    <div>
     <div className="flex items-center gap-2 flex-wrap">
-      {opcoes.map((o, i) => (
-        <span
-          key={o}
-          className="inline-flex items-center gap-1 bg-gray-100 text-gray-700 text-xs font-semibold rounded-full pl-3 pr-1 py-1"
-        >
-          {o}
-          <button
-            onClick={() => onMudar(opcoes.filter((_, j) => j !== i))}
-            className="p-0.5 rounded-full hover:bg-gray-200"
+      {opcoes.map((o, i) => {
+        const usada = emUso.has(o.toLowerCase());
+        return (
+          <span
+            key={o}
+            title={usada ? undefined : 'Nenhuma variação usa esta opção'}
+            className={`inline-flex items-center gap-1 text-xs font-semibold rounded-full pl-3 pr-1 py-1 ${
+              usada
+                ? 'bg-gray-100 text-gray-700'
+                : 'bg-amber-50 text-amber-800 border border-dashed border-amber-300'
+            }`}
           >
-            <X size={12} />
-          </button>
-        </span>
-      ))}
+            {o}
+            <button
+              onClick={() => onMudar(opcoes.filter((_, j) => j !== i))}
+              className="p-0.5 rounded-full hover:bg-gray-200"
+              title="Remover opção"
+            >
+              <X size={12} />
+            </button>
+          </span>
+        );
+      })}
       <input
         value={nova}
         onChange={(e) => setNova(e.target.value)}
@@ -664,6 +695,16 @@ function OpcoesDoEixo({ opcoes, onMudar }: {
         placeholder="nova opção + Enter"
         className="text-xs border border-dashed border-gray-300 rounded-full px-3 py-1.5 focus:outline-none focus:border-primary-blue min-w-[150px]"
       />
+    </div>
+    <p className={`text-[11px] mt-2 ${cheio ? 'text-brand-red font-semibold' : 'text-gray-500'}`}>
+      {opcoes.length} de {LIMITE_DE_OPCOES} opções
+      {semUso.length > 0 && (
+        <span className="text-amber-700">
+          {' '}· {semUso.length} sem variação (em amarelo) — {semUso.length === 1 ? 'ela conta' : 'elas contam'} no limite
+        </span>
+      )}
+      {cheio && ' · limite atingido: remova uma opção para adicionar outra'}
+    </p>
     </div>
   );
 }

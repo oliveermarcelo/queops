@@ -47,7 +47,19 @@ export interface VariacaoDoGrupo {
 }
 
 const LIMITE_DE_EIXOS = 4;
-const LIMITE_DE_OPCOES = 60;
+/**
+ * Opções por eixo. Subiu de 60 para 80 a pedido da loja, que tem grupo com
+ * mais de 60 tamanhos.
+ *
+ * Conta TODA opção do eixo, inclusive a que nenhuma variação usa — e era isso
+ * que confundia: o painel mostrava "59 variações" e o servidor recusava a
+ * próxima dizendo 60, porque havia opção sobrando no eixo. A tela agora mostra
+ * a contagem de opções e marca as que estão sem variação.
+ *
+ * O painel repete este número em `VariacoesAdmin.tsx` para avisar antes de
+ * salvar; um teste compara os dois arquivos.
+ */
+export const LIMITE_DE_OPCOES = 80;
 const LIMITE_DE_VARIACOES = 400;
 
 // ------------------------------------------------------------ leitura ----
@@ -243,7 +255,7 @@ interface EixoPedido { name: string; options: string[] }
 interface VariacaoPedida { productId: string; values: Record<string, string> }
 
 /** Normaliza e confere os eixos pedidos. Devolve o problema, ou vazio. */
-function problemaNosEixos(eixos: EixoPedido[]): string {
+export function problemaNosEixos(eixos: EixoPedido[]): string {
   if (eixos.length === 0) {
     return 'O grupo precisa de pelo menos um eixo de variação (ex.: "Tamanho").';
   }
@@ -260,7 +272,10 @@ function problemaNosEixos(eixos: EixoPedido[]): string {
     const opcoes = (e.options ?? []).map((o) => String(o ?? '').trim()).filter((o) => o !== '');
     if (opcoes.length === 0) return `O eixo "${nome}" precisa de pelo menos uma opção.`;
     if (opcoes.length > LIMITE_DE_OPCOES) {
-      return `O eixo "${nome}" passou de ${LIMITE_DE_OPCOES} opções.`;
+      // Diz quantas há: "passou de 80" sem o número deixava a pessoa contando
+      // variações na tela, que é outra conta.
+      return `O eixo "${nome}" tem ${opcoes.length} opções, e o máximo é ${LIMITE_DE_OPCOES}. `
+        + 'Opções que nenhuma variação usa também contam — remova as que sobraram.';
     }
     const vistas = new Set<string>();
     for (const o of opcoes) {

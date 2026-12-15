@@ -139,7 +139,7 @@ Duas escolhas que merecem nota:
 
 - **O vínculo é uma coluna do produto.** É o que torna "o mesmo SKU não pode estar em dois grupos"
   impossível por construção, em vez de depender de uma checagem que um dia alguém esquece.
-- **N eixos, não dois.** O limite é 4 por grupo, 60 opções por eixo e 400 variações — números de
+- **N eixos, não dois.** O limite é 4 por grupo, 80 opções por eixo e 400 variações — números de
   guarda, não de modelo.
 - `PK (produto, eixo)` em `product_group_values` garante um valor por eixo por variação no banco.
   "Variação sem valor em algum eixo" não dá para um índice resolver (depende de contar os eixos do
