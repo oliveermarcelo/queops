@@ -25,8 +25,42 @@ export function loadState(): Promise<AdminState> {
 
 // ------------------------------------------------------------- produtos ----
 
-export function upsertProduct(product: Product): Promise<{ product: Product }> {
-  return api.post<{ product: Product }>('/admin/products', product);
+/**
+ * `editedFields` diz ao servidor em quais campos a pessoa mexeu na tela.
+ *
+ * O produto vai inteiro no corpo, mas ele vem de uma lista carregada quando o
+ * painel abriu. Sem esta lista, o servidor gravava de volta nome, estoque e
+ * preço como estavam horas atrás — por cima do que o ERP tinha atualizado — e
+ * ainda travava esses campos. Produto novo não precisa: não há o que preservar.
+ */
+export function upsertProduct(
+  product: Product, editedFields?: string[],
+): Promise<{ product: Product }> {
+  return api.post<{ product: Product }>(
+    '/admin/products',
+    editedFields === undefined ? product : { ...product, editedFields },
+  );
+}
+
+/** Solta travas de um produto. Sem `fields`, todas. Devolve as que restaram. */
+export function liberarTravasDoProduto(
+  id: string, fields: string[] | null,
+): Promise<{ lockedFields: string[] }> {
+  const filtro = fields === null ? '' : `?fields=${encodeURIComponent(fields.join(','))}`;
+  return api.del(`/admin/products/${encodeURIComponent(id)}/locks${filtro}`);
+}
+
+/**
+ * Solta travas em massa: dos produtos em `ids`, ou do catálogo inteiro quando
+ * `ids` é nulo. Sem `fields`, todas as travas. Devolve a lista já atualizada.
+ */
+export function liberarTravasEmMassa(
+  ids: string[] | null, fields: string[] | null,
+): Promise<{ released: number; products: Product[] }> {
+  return api.post('/admin/products/locks/liberar', {
+    ...(ids === null ? { all: true } : { ids }),
+    ...(fields === null ? {} : { fields }),
+  });
 }
 
 /**

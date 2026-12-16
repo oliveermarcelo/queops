@@ -6,13 +6,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus, Search, Pencil, Trash2, X, ImagePlus, EyeOff, RotateCcw,
-  ChevronLeft, ChevronRight, Star, FolderX, FolderInput,
+  ChevronLeft, ChevronRight, Star, FolderX, FolderInput, Lock,
 } from 'lucide-react';
 import { MenuCategory, Product } from '../../types';
 import { useAdmin } from '../AdminContext';
 import { fotosAusentes, uploadImagem } from '../store';
 import { brl, Card, Btn, ConfirmDialog, Field, inputCls } from '../ui';
 import { safeImageSrc } from '../../utils/safeUrl';
+import {
+  camposEditados, PainelDeTravas, rotuloDoCampo, SeloDeTravas, TravasNoEditor,
+} from './TravasDoErp';
 
 const blank = (): Product => ({
   id: '',
@@ -41,7 +44,10 @@ interface ProductsAdminProps {
 }
 
 export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAdminProps) {
-  const { state, upsertProduct, deleteProduct, moverProdutosParaCategoria } = useAdmin();
+  const {
+    state, upsertProduct, deleteProduct, moverProdutosParaCategoria,
+    liberarTravasDoProduto, liberarTravasEmMassa,
+  } = useAdmin();
   const [confirming, setConfirming] = useState<Product | null>(null);
   const [apagando, setApagando] = useState<Product | null>(null);
   /*
@@ -57,6 +63,14 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
   const [editing, setEditing] = useState<Product | null>(null);
   const [soSemCategoria, setSoSemCategoria] = useState(apenasSemCategoria);
   const [marcados, setMarcados] = useState<string[]>([]);
+  /*
+   * Travas do ERP: a tela que solta em massa, e o filtro da lista por campo
+   * travado ('*' = qualquer campo; '' = sem filtro). O filtro existe para a
+   * pessoa conferir QUAIS produtos vai liberar antes de liberar — "147 nomes
+   * travados" não diz se foram renomeados de propósito.
+   */
+  const [vendoTravas, setVendoTravas] = useState(false);
+  const [filtroTrava, setFiltroTrava] = useState('');
   /*
    * O resultado do lote vive AQUI, e não dentro da barra.
    *
@@ -101,13 +115,22 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
     [state.products],
   );
 
+  const comTrava = useMemo(
+    () => state.products.filter((p) => (p.lockedFields ?? []).length > 0),
+    [state.products],
+  );
+
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
     const base = soSemCategoria ? semCategoria : state.products;
-    return base.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.categoryLabel.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)
-    );
-  }, [state.products, semCategoria, soSemCategoria, query]);
+    return base.filter((p) => {
+      if (filtroTrava !== '') {
+        const travas = p.lockedFields ?? [];
+        if (filtroTrava === '*' ? travas.length === 0 : !travas.includes(filtroTrava)) return false;
+      }
+      return p.name.toLowerCase().includes(q) || p.categoryLabel.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
+    });
+  }, [state.products, semCategoria, soSemCategoria, query, filtroTrava]);
 
   /*
    * A seleção guarda IDS, e não produtos.
@@ -138,7 +161,13 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
       ...p,
       id: p.id || p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `prod-${Date.now()}`,
     };
-    upsertProduct(toSave);
+    /*
+     * Produto que já existe vai com a lista do que foi editado na tela; o
+     * servidor grava e trava só esses campos. `editing` é o produto como estava
+     * quando o editor abriu — a régua da comparação. Produto novo vai inteiro.
+     */
+    const original = editing !== null && editing.id !== '' ? editing : null;
+    void upsertProduct(toSave, original === null ? undefined : camposEditados(original, toSave));
     setEditing(null);
   };
 
@@ -170,8 +199,34 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
               : `${semCategoria.length} sem categoria`}
           </Btn>
         )}
+        {/*
+          Como o de "sem categoria": só aparece quando há o que mostrar. O
+          número é a informação — e é a porta para ver e soltar as travas.
+        */}
+        {comTrava.length > 0 && (
+          <Btn variant="ghost" onClick={() => setVendoTravas(true)} title="Ver e soltar os campos que não seguem o ERP">
+            <Lock size={16} />
+            Travas do ERP ({comTrava.length})
+          </Btn>
+        )}
         <Btn onClick={() => setEditing(blank())}><Plus size={16} /> Novo produto</Btn>
       </div>
+
+      {filtroTrava !== '' && (
+        <div
+          id="locks-filter-banner"
+          className="flex items-center justify-between gap-3 flex-wrap text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 leading-relaxed"
+        >
+          <span>
+            Mostrando <b>{filtered.length}</b> produto(s) com{' '}
+            {filtroTrava === '*'
+              ? <b>algum campo travado</b>
+              : <>o campo <b>{rotuloDoCampo(filtroTrava)}</b> travado</>}
+            {' '}contra o ERP. Para liberar só alguns, marque-os e abra <b>Travas do ERP</b>.
+          </span>
+          <Btn variant="ghost" onClick={() => setFiltroTrava('')}>Ver todos os produtos</Btn>
+        </div>
+      )}
 
       {soSemCategoria && semCategoria.length > 0 && (
         <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 leading-relaxed">
@@ -331,6 +386,7 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
                               fora da vitrine
                             </span>
                           )}
+                          <SeloDeTravas campos={p.lockedFields} />
                         </div>
                         <p className="text-[11px] text-gray-400 font-mono">{p.sku || '—'}</p>
                       </div>
@@ -352,7 +408,7 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
                       </button>
                       {p.active === false ? (
                         <button
-                          onClick={() => void upsertProduct({ ...p, active: true })}
+                          onClick={() => void upsertProduct({ ...p, active: true }, ['active'])}
                           className="p-2 text-gray-400 hover:text-emerald-600 rounded-lg hover:bg-gray-100"
                           title="Colocar de volta na vitrine"
                         >
@@ -405,6 +461,17 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
           menu={state.menu}
           onCancel={() => setEditing(null)}
           onSave={save}
+          onLiberarTravas={(campos) => liberarTravasDoProduto(editing.id, campos)}
+        />
+      )}
+
+      {vendoTravas && (
+        <PainelDeTravas
+          products={state.products}
+          marcados={marcados}
+          onLiberar={liberarTravasEmMassa}
+          onVer={(campo) => { setFiltroTrava(campo); setAviso(''); setVendoTravas(false); }}
+          onFechar={() => setVendoTravas(false)}
         />
       )}
 
@@ -567,11 +634,20 @@ function BarraDeCategoria({ quantos, menu, onLimpar, onMover }: {
   );
 }
 
-function ProductEditor({ initial, menu, onCancel, onSave }: {
+function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
   initial: Product; menu: MenuCategory[]; onCancel: () => void; onSave: (p: Product) => void;
+  /** Solta travas do produto (`null` = todas) e devolve as que restaram. */
+  onLiberarTravas: (campos: string[] | null) => Promise<string[]>;
 }) {
   const [p, setP] = useState<Product>(initial);
   const set = (patch: Partial<Product>) => setP((cur) => ({ ...cur, ...patch }));
+
+  /*
+   * As travas vivem fora de `p`: soltar uma é uma ação imediata no servidor, e
+   * não uma edição do formulário — não pode depender de "Salvar", nem ser
+   * desfeita por "Cancelar" só na aparência.
+   */
+  const [travas, setTravas] = useState<string[]>(initial.lockedFields ?? []);
 
   /*
    * Quantas fotos ainda estão subindo.
@@ -608,6 +684,13 @@ function ProductEditor({ initial, menu, onCancel, onSave }: {
           }}
           className="p-6 space-y-4"
         >
+          {initial.id !== '' && (
+            <TravasNoEditor
+              campos={travas}
+              onLiberar={async (campos) => { setTravas(await onLiberarTravas(campos)); }}
+            />
+          )}
+
           <Field label="Nome">
             <input required value={p.name} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
           </Field>

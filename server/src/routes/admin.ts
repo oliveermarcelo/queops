@@ -20,7 +20,9 @@ import {
   detalheDeProdutosSemCategoria, erpCategoriaParaApi, espelharArvoreDoErp,
   produtosSemCategoria, reaplicarCodigo, registrarCodigoOrfao,
 } from '../erp-categorias.ts';
-import { destravarCampos, travarCamposEditados } from '../erp-produtos.ts';
+import {
+  CAMPOS_TRAVAVEIS, colunaDoCampo, destravarCampos, destravarEmMassa, travarCamposEditados,
+} from '../erp-produtos.ts';
 import { diasDeFabricacao } from '../fabricacao.ts';
 import {
   body, bodyBool, bodyFloat, bodyInt, bodyStr, brl, digits, iso, jsonOk, queryStr,
@@ -521,14 +523,40 @@ adminRoutes.post('/products', h(async (req, res) => {
   const b = body(req);
   const id = bodyStr(b, 'id', '', 64) || rid('p-', 6);
 
+  const atual = await q.one('SELECT * FROM products WHERE id = ?', [id]);
+
+  /*
+   * SÓ O QUE FOI EDITADO NA TELA É GRAVADO.
+   *
+   * O painel envia o produto inteiro, tirado de uma lista carregada quando a
+   * tela abriu — que pode ter horas. Nesse intervalo o ERP atualiza nome,
+   * estoque e preço, e a loja vende. Gravar o corpo inteiro devolvia esses
+   * campos ao valor antigo: o estoque voltava ao número de horas atrás, o nome
+   * corrigido no ERP voltava ao errado — e, como o valor "mudou", o campo
+   * ainda ficava travado contra o ERP.
+   *
+   * Com `editedFields`, a tela diz em quais campos a pessoa mexeu. Os demais
+   * são trocados aqui pelo valor que está no banco AGORA, e nem gravam valor
+   * velho nem travam.
+   *
+   * Sem o campo no corpo vale o comportamento antigo: é uma aba do painel
+   * aberta desde antes desta versão, e ela não pode parar de salvar.
+   */
+  const editados: Set<string> | null = Array.isArray(b.editedFields)
+    ? new Set((b.editedFields as unknown[]).map((c) => String(c)))
+    : null;
+  if (editados !== null && atual !== null) {
+    for (const campo of CAMPOS_TRAVAVEIS) {
+      if (!editados.has(campo)) b[campo] = atual[colunaDoCampo(campo)];
+    }
+  }
+
   const name = bodyStr(b, 'name', '', 255);
   if (name === '') fail('O produto precisa de um nome.', 422, 'invalid_name');
   const price = bodyFloat(b, 'price');
   if (price < 0) fail('Preço não pode ser negativo.', 422, 'invalid_price');
   const image = bodyStr(b, 'image', '', 500);
   if (image !== '' && !safeImageUrl(image)) fail('Endereço de imagem inválido.', 422, 'invalid_image');
-
-  const atual = await q.one('SELECT * FROM products WHERE id = ?', [id]);
 
   await q.run(
     `INSERT INTO products (
@@ -592,7 +620,7 @@ adminRoutes.post('/products', h(async (req, res) => {
    * inteiro a cada salvamento, então tratar tudo como edição travaria o
    * cadastro completo no primeiro clique — e o ERP nunca mais atualizaria nada.
    */
-  const travados = await travarCamposEditados(id, b, atual);
+  const travados = await travarCamposEditados(id, b, atual, q, editados);
 
   /*
    * Fotos extras: a lista enviada substitui a que estava lá.
@@ -708,6 +736,47 @@ adminRoutes.post('/products/categoria', h(async (req, res) => {
  * tacada, baixo o bastante para a consulta não virar um `IN (...)` sem fim.
  */
 const LOTE_DE_CATEGORIA = 2000;
+
+/**
+ * POST /api/admin/products/locks/liberar — volta a seguir o ERP, em massa.
+ *
+ * Corpo: `{ ids: [...] }` para os produtos marcados, ou `{ all: true }` para o
+ * catálogo inteiro; `fields` opcional escolhe quais travas soltar (sem ele,
+ * todas). `all` precisa vir explícito: uma lista de ids vazia por engano não
+ * pode virar "libere tudo".
+ *
+ * Existe porque a trava nasceu sem volta na tela: dava para travar (bastava
+ * salvar), e não para destravar. O catálogo chegou a ter trava em quase todo
+ * produto, parte delas posta sem querer.
+ */
+adminRoutes.post('/products/locks/liberar', h(async (req, res) => {
+  await requireAdmin(req);
+  const b = body(req);
+
+  const todos = bodyBool(b, 'all', false) === true;
+  const ids = Array.isArray(b.ids)
+    ? [...new Set((b.ids as unknown[]).map((x) => String(x ?? '').trim()).filter((x) => x !== ''))]
+    : [];
+  if (!todos && ids.length === 0) fail('Marque ao menos um produto.', 422, 'no_products');
+  if (ids.length > LOTE_DE_CATEGORIA) {
+    fail(`Selecione até ${LOTE_DE_CATEGORIA} produtos por vez.`, 422, 'too_many');
+  }
+
+  let campos: string[] | null = null;
+  if (Array.isArray(b.fields)) {
+    campos = (b.fields as unknown[]).map((x) => String(x ?? '').trim()).filter((x) => x !== '');
+    const estranho = campos.find((c) => !CAMPOS_TRAVAVEIS.includes(c));
+    if (estranho !== undefined) fail(`Campo desconhecido: ${estranho}.`, 422, 'invalid_field');
+    if (campos.length === 0) fail('Escolha ao menos um campo.', 422, 'no_fields');
+  }
+
+  const released = await destravarEmMassa(todos ? null : ids, campos);
+  jsonOk(res, {
+    ok: true,
+    released,
+    products: await fetchProducts({ onlyActive: false }),
+  });
+}));
 
 adminRoutes.delete('/products/:id/locks', h(async (req, res) => {
   await requireAdmin(req);

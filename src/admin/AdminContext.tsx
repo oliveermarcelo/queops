@@ -30,7 +30,23 @@ interface AdminContextValue {
   clearError: () => void;
   refresh: () => Promise<void>;
 
-  upsertProduct: (p: Product) => Promise<void>;
+  /**
+   * `editedFields`: os campos em que a pessoa mexeu na tela. Com ele o servidor
+   * grava e trava só esses, e não devolve os demais ao valor antigo da lista.
+   */
+  upsertProduct: (p: Product, editedFields?: string[]) => Promise<void>;
+
+  /**
+   * "Voltar a seguir o ERP": solta travas de um produto (`fields` nulo = todas).
+   * O valor atual fica como está até o ERP enviar de novo.
+   */
+  liberarTravasDoProduto: (id: string, fields: string[] | null) => Promise<string[]>;
+
+  /**
+   * O mesmo, em massa: `ids` nulo = catálogo inteiro. Devolve quantos produtos
+   * tiveram trava solta de fato.
+   */
+  liberarTravasEmMassa: (ids: string[] | null, fields: string[] | null) => Promise<number>;
   deleteProduct: (id: string, definitivo?: boolean) => Promise<void>;
   setOrderStatus: (id: string, status: OrderStatus, cancelReason?: string) => Promise<void>;
   updateCategoryShowcase: (
@@ -221,7 +237,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       clearError: () => setError(null),
       refresh,
 
-      upsertProduct: (p) =>
+      upsertProduct: (p, editedFields) =>
         mutate(
           (s) => ({
             ...s,
@@ -229,8 +245,27 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
               ? s.products.map((x) => (x.id === p.id ? p : x))
               : [p, ...s.products],
           }),
-          () => store.upsertProduct(p),
+          () => store.upsertProduct(p, editedFields),
         ),
+
+      liberarTravasDoProduto: async (id, fields) => {
+        const r = await store.liberarTravasDoProduto(id, fields);
+        if (alive.current) {
+          setState((s) => ({
+            ...s,
+            products: s.products.map((x) => (
+              x.id === id ? { ...x, lockedFields: r.lockedFields } : x
+            )),
+          }));
+        }
+        return r.lockedFields;
+      },
+
+      liberarTravasEmMassa: async (ids, fields) => {
+        const r = await store.liberarTravasEmMassa(ids, fields);
+        if (alive.current) setState((s) => ({ ...s, products: r.products }));
+        return r.released;
+      },
 
       /*
        * A resposta otimista precisa mostrar o que REALMENTE vai acontecer.

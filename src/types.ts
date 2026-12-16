@@ -30,6 +30,12 @@ export interface Product {
   /** Medida/formato exibido na vitrine, ex.: 'Base 15cm · cobre'. Só texto. */
   weightLabel?: string;
   /**
+   * Campos travados contra o ERP: foram alterados no painel, e o que o ERP
+   * enviar para eles é ignorado até a trava ser solta. Ausente = nenhum.
+   * Só interessa ao painel; a vitrine não usa.
+   */
+  lockedFields?: string[];
+  /**
    * Dias úteis de FABRICAÇÃO da peça. Ausente ou 0 = pronta entrega.
    *
    * Parte do catálogo é de fabricação própria: a peça é produzida depois da

@@ -533,6 +533,47 @@ export async function gravarProdutoDoErp(
   return resultado;
 }
 
+/** Os campos que podem ser travados — os mesmos que o ERP grava. */
+export const CAMPOS_TRAVAVEIS: readonly string[] = Object.keys(CAMPOS);
+
+/** A coluna do banco de um campo da API, ou vazio se o campo não existe. */
+export function colunaDoCampo(campo: string): string {
+  return campo in CAMPOS ? CAMPOS[campo] : '';
+}
+
+const CAMPOS_NUMERICOS = new Set([
+  'price', 'oldPrice', 'stock', 'weight', 'productionDays', 'highlight', 'active',
+]);
+
+/**
+ * Dois valores de um campo são o MESMO valor?
+ *
+ * A comparação antiga confundia "vazio" com "mudou", e travava campo que
+ * ninguém tinha editado:
+ *
+ *   - texto NULL no banco (descrição que o ERP nunca mandou) e '' vindo do
+ *     formulário: os dois são "sem descrição", e a descrição travava no
+ *     primeiro salvamento — bastava abrir o produto para subir uma foto;
+ *   - descrição com quebra de linha do Windows (\r\n) no banco: a caixa de
+ *     texto do navegador devolve \n, e era lida como edição;
+ *   - preço antigo 0.00 no banco e vazio no formulário, o mesmo defeito.
+ *
+ * Número compara como número (vazio = 0, três casas); texto compara sem
+ * espaço nas pontas e com a quebra de linha normalizada.
+ */
+export function mesmoValor(campo: string, a: unknown, b: unknown): boolean {
+  if (CAMPOS_NUMERICOS.has(campo)) {
+    const numero = (v: unknown): number => {
+      if (v === true) return 1;
+      const n = Number(v ?? 0);
+      return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : 0;
+    };
+    return numero(a) === numero(b);
+  }
+  const texto = (v: unknown): string => String(v ?? '').replace(/\r\n?/g, '\n').trim();
+  return texto(a) === texto(b);
+}
+
 /**
  * Marca como travados os campos que uma edição do painel mudou de fato.
  *
@@ -540,27 +581,30 @@ export async function gravarProdutoDoErp(
  * ao ERP. Comparação por valor, e não "veio no corpo": o painel envia o produto
  * inteiro a cada salvamento, então tratar tudo como edição travaria o cadastro
  * completo no primeiro clique — e o ERP nunca mais atualizaria nada.
+ *
+ * `somente` restringe a trava aos campos que a pessoa REALMENTE editou na
+ * tela. Comparar só com o banco não basta: a tela do painel pode estar aberta
+ * há horas, e nesse meio-tempo o ERP atualizou nome, estoque ou preço. O
+ * formulário devolvia o valor antigo, que diferia do banco, e o campo travava
+ * — com o valor velho por cima do novo. Foi assim que nomes corrigidos no ERP
+ * "voltavam" e ficavam presos sem ninguém ter mexido neles.
  */
 export async function travarCamposEditados(
   id: string,
   dto: Record<string, unknown>,
   antes: Row | null,
   exec: Q = q,
+  somente: ReadonlySet<string> | null = null,
 ): Promise<string[]> {
   if (antes === null) return [];
 
   const mudados: string[] = [];
   for (const [campo, valor] of Object.entries(dto)) {
     if (!(campo in CAMPOS)) continue;
+    if (somente !== null && !somente.has(campo)) continue;
     const { valor: convertido, erro } = converter(campo, valor);
     if (erro !== undefined) continue;
-    const anterior = antes[CAMPOS[campo]];
-    const iguais = convertido === null || anterior === null
-      ? convertido === anterior || (convertido === null && anterior === null)
-      : String(Number.isFinite(Number(anterior)) && typeof convertido === 'number'
-        ? Number(anterior)
-        : anterior) === String(convertido);
-    if (!iguais) mudados.push(campo);
+    if (!mesmoValor(campo, convertido, antes[CAMPOS[campo]])) mudados.push(campo);
   }
   if (mudados.length === 0) return camposTravados(antes);
 
@@ -584,4 +628,59 @@ export async function destravarCampos(
     serializarTravas(restantes), id,
   ]);
   return restantes;
+}
+
+/**
+ * Solta travas de VÁRIOS produtos de uma vez.
+ *
+ * `ids` nulo = o catálogo inteiro; `campos` nulo = todas as travas. Devolve
+ * quantos produtos mudaram de fato — produto que não tinha a trava pedida não
+ * conta, para a tela não anunciar "1.456 liberados" quando liberou 47.
+ *
+ * Soltar a trava NÃO muda o valor: o produto continua com o que está gravado
+ * até o ERP enviar de novo. A tela diz isso, porque a leitura natural de
+ * "voltar a seguir o ERP" é que o valor do ERP volta na hora.
+ */
+export async function destravarEmMassa(
+  ids: string[] | null,
+  campos: string[] | null,
+  exec: Q = q,
+): Promise<number> {
+  if (ids !== null && ids.length === 0) return 0;
+  const soltar = campos === null ? null : new Set(campos.filter((c) => c in CAMPOS));
+  if (soltar !== null && soltar.size === 0) return 0;
+
+  const linhas = ids === null
+    ? await exec.all("SELECT id, locked_fields FROM products WHERE locked_fields <> ''")
+    : await exec.all(
+      `SELECT id, locked_fields FROM products
+        WHERE locked_fields <> '' AND id IN (${ids.map(() => '?').join(',')})`,
+      ids,
+    );
+
+  // Agrupa por resultado: o catálogo tem poucas combinações de travas, então
+  // são poucos UPDATEs largos em vez de um por produto.
+  const porResultado = new Map<string, string[]>();
+  for (const linha of linhas) {
+    const antes = camposTravados(linha);
+    const depois = soltar === null ? [] : antes.filter((c) => !soltar.has(c));
+    if (depois.length === antes.length) continue;
+    const chave = serializarTravas(depois);
+    const lista = porResultado.get(chave);
+    if (lista) lista.push(String(linha.id));
+    else porResultado.set(chave, [String(linha.id)]);
+  }
+
+  let mudados = 0;
+  for (const [travas, lista] of porResultado) {
+    for (let i = 0; i < lista.length; i += 500) {
+      const lote = lista.slice(i, i + 500);
+      await exec.run(
+        `UPDATE products SET locked_fields = ? WHERE id IN (${lote.map(() => '?').join(',')})`,
+        [travas, ...lote],
+      );
+      mudados += lote.length;
+    }
+  }
+  return mudados;
 }
