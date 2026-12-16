@@ -5474,16 +5474,42 @@ async function gravarProdutoDoErp(id, dto, exec = q) {
   return resultado;
 }
 __name(gravarProdutoDoErp, "gravarProdutoDoErp");
-async function travarCamposEditados(id, dto, antes, exec = q) {
+var CAMPOS_TRAVAVEIS = Object.keys(CAMPOS);
+function colunaDoCampo(campo) {
+  return campo in CAMPOS ? CAMPOS[campo] : "";
+}
+__name(colunaDoCampo, "colunaDoCampo");
+var CAMPOS_NUMERICOS = /* @__PURE__ */ new Set([
+  "price",
+  "oldPrice",
+  "stock",
+  "weight",
+  "productionDays",
+  "highlight",
+  "active"
+]);
+function mesmoValor(campo, a, b) {
+  if (CAMPOS_NUMERICOS.has(campo)) {
+    const numero3 = /* @__PURE__ */ __name((v) => {
+      if (v === true) return 1;
+      const n = Number(v ?? 0);
+      return Number.isFinite(n) ? Math.round(n * 1e3) / 1e3 : 0;
+    }, "numero");
+    return numero3(a) === numero3(b);
+  }
+  const texto = /* @__PURE__ */ __name((v) => String(v ?? "").replace(/\r\n?/g, "\n").trim(), "texto");
+  return texto(a) === texto(b);
+}
+__name(mesmoValor, "mesmoValor");
+async function travarCamposEditados(id, dto, antes, exec = q, somente = null) {
   if (antes === null) return [];
   const mudados = [];
   for (const [campo, valor2] of Object.entries(dto)) {
     if (!(campo in CAMPOS)) continue;
+    if (somente !== null && !somente.has(campo)) continue;
     const { valor: convertido, erro } = converter(campo, valor2);
     if (erro !== void 0) continue;
-    const anterior = antes[CAMPOS[campo]];
-    const iguais = convertido === null || anterior === null ? convertido === anterior || convertido === null && anterior === null : String(Number.isFinite(Number(anterior)) && typeof convertido === "number" ? Number(anterior) : anterior) === String(convertido);
-    if (!iguais) mudados.push(campo);
+    if (!mesmoValor(campo, convertido, antes[CAMPOS[campo]])) mudados.push(campo);
   }
   if (mudados.length === 0) return camposTravados(antes);
   const todos = serializarTravas([...camposTravados(antes), ...mudados]);
@@ -5502,6 +5528,39 @@ async function destravarCampos(id, campos, exec = q) {
   return restantes;
 }
 __name(destravarCampos, "destravarCampos");
+async function destravarEmMassa(ids, campos, exec = q) {
+  if (ids !== null && ids.length === 0) return 0;
+  const soltar = campos === null ? null : new Set(campos.filter((c) => c in CAMPOS));
+  if (soltar !== null && soltar.size === 0) return 0;
+  const linhas = ids === null ? await exec.all("SELECT id, locked_fields FROM products WHERE locked_fields <> ''") : await exec.all(
+    `SELECT id, locked_fields FROM products
+        WHERE locked_fields <> '' AND id IN (${ids.map(() => "?").join(",")})`,
+    ids
+  );
+  const porResultado = /* @__PURE__ */ new Map();
+  for (const linha of linhas) {
+    const antes = camposTravados(linha);
+    const depois = soltar === null ? [] : antes.filter((c) => !soltar.has(c));
+    if (depois.length === antes.length) continue;
+    const chave = serializarTravas(depois);
+    const lista = porResultado.get(chave);
+    if (lista) lista.push(String(linha.id));
+    else porResultado.set(chave, [String(linha.id)]);
+  }
+  let mudados = 0;
+  for (const [travas, lista] of porResultado) {
+    for (let i = 0; i < lista.length; i += 500) {
+      const lote = lista.slice(i, i + 500);
+      await exec.run(
+        `UPDATE products SET locked_fields = ? WHERE id IN (${lote.map(() => "?").join(",")})`,
+        [travas, ...lote]
+      );
+      mudados += lote.length;
+    }
+  }
+  return mudados;
+}
+__name(destravarEmMassa, "destravarEmMassa");
 
 // server/src/routes/admin.ts
 init_fabricacao();
@@ -5901,13 +5960,19 @@ adminRoutes.post("/products", h(async (req, res) => {
   await requireAdmin(req);
   const b = body(req);
   const id = bodyStr(b, "id", "", 64) || rid("p-", 6);
+  const atual = await q.one("SELECT * FROM products WHERE id = ?", [id]);
+  const editados = Array.isArray(b.editedFields) ? new Set(b.editedFields.map((c) => String(c))) : null;
+  if (editados !== null && atual !== null) {
+    for (const campo of CAMPOS_TRAVAVEIS) {
+      if (!editados.has(campo)) b[campo] = atual[colunaDoCampo(campo)];
+    }
+  }
   const name = bodyStr(b, "name", "", 255);
   if (name === "") fail("O produto precisa de um nome.", 422, "invalid_name");
   const price = bodyFloat(b, "price");
   if (price < 0) fail("Pre\xE7o n\xE3o pode ser negativo.", 422, "invalid_price");
   const image = bodyStr(b, "image", "", 500);
   if (image !== "" && !safeImageUrl(image)) fail("Endere\xE7o de imagem inv\xE1lido.", 422, "invalid_image");
-  const atual = await q.one("SELECT * FROM products WHERE id = ?", [id]);
   await q.run(
     `INSERT INTO products (
         id, sku, name, category, subcategory, category_label, description, long_description,
@@ -5953,7 +6018,7 @@ adminRoutes.post("/products", h(async (req, res) => {
       bodyBool(b, "active", atual === null || Boolean(atual.active)) ? 1 : 0
     ]
   );
-  const travados = await travarCamposEditados(id, b, atual);
+  const travados = await travarCamposEditados(id, b, atual, q, editados);
   if (Array.isArray(b.images)) {
     const urls = b.images.map((u) => String(u ?? "").trim()).filter((u) => u !== "" && safeImageUrl(u)).slice(0, 12);
     await q.run("DELETE FROM product_images WHERE product_id = ?", [id]);
@@ -6008,6 +6073,29 @@ adminRoutes.post("/products/categoria", h(async (req, res) => {
   });
 }));
 var LOTE_DE_CATEGORIA = 2e3;
+adminRoutes.post("/products/locks/liberar", h(async (req, res) => {
+  await requireAdmin(req);
+  const b = body(req);
+  const todos = bodyBool(b, "all", false) === true;
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map((x) => String(x ?? "").trim()).filter((x) => x !== ""))] : [];
+  if (!todos && ids.length === 0) fail("Marque ao menos um produto.", 422, "no_products");
+  if (ids.length > LOTE_DE_CATEGORIA) {
+    fail(`Selecione at\xE9 ${LOTE_DE_CATEGORIA} produtos por vez.`, 422, "too_many");
+  }
+  let campos = null;
+  if (Array.isArray(b.fields)) {
+    campos = b.fields.map((x) => String(x ?? "").trim()).filter((x) => x !== "");
+    const estranho = campos.find((c) => !CAMPOS_TRAVAVEIS.includes(c));
+    if (estranho !== void 0) fail(`Campo desconhecido: ${estranho}.`, 422, "invalid_field");
+    if (campos.length === 0) fail("Escolha ao menos um campo.", 422, "no_fields");
+  }
+  const released = await destravarEmMassa(todos ? null : ids, campos);
+  jsonOk(res, {
+    ok: true,
+    released,
+    products: await fetchProducts({ onlyActive: false })
+  });
+}));
 adminRoutes.delete("/products/:id/locks", h(async (req, res) => {
   await requireAdmin(req);
   const pedidos = queryStr(req, "fields", "", 255).split(",").map((x) => x.trim()).filter((x) => x !== "");
