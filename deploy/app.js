@@ -1033,6 +1033,53 @@ async function desfazerDestinoDoCodigo(code, exec = q) {
   await exec.run("DELETE FROM categories WHERE id = ?", [categoria]);
   return { erro: "", apagou: String(cat.name), liberados: 0 };
 }
+async function apagarSubcategoria(categoria, sub, exec = q) {
+  const linha = await exec.one(
+    "SELECT name FROM subcategories WHERE parent_id = ? AND id = ?",
+    [categoria, sub]
+  );
+  if (linha === null) {
+    return { erro: "Subcategoria n\xE3o encontrada.", codigo: "not_found", apagou: "" };
+  }
+  const produtos = await exec.one(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(active = 0), 0) AS fora
+       FROM products WHERE category = ? AND subcategory = ?`,
+    [categoria, sub]
+  );
+  const total = Number(produtos?.n ?? 0);
+  if (total > 0) {
+    const fora = Number(produtos?.fora ?? 0);
+    return {
+      erro: `H\xE1 ${total} produto(s) nesta subcategoria` + (fora > 0 ? ` (${fora} fora da vitrine)` : "") + ". Mova-os para outra antes de apag\xE1-la.",
+      codigo: "subcategory_has_products",
+      apagou: ""
+    };
+  }
+  const grupos = Number((await exec.one(
+    "SELECT COUNT(*) AS n FROM product_groups WHERE category = ? AND subcategory = ?",
+    [categoria, sub]
+  ))?.n ?? 0);
+  if (grupos > 0) {
+    return {
+      erro: `H\xE1 ${grupos} grupo(s) de varia\xE7\xF5es nesta subcategoria. Mude a categoria deles em Varia\xE7\xF5es antes de apag\xE1-la.`,
+      codigo: "subcategory_has_groups",
+      apagou: ""
+    };
+  }
+  const codigos = await exec.all(
+    "SELECT code FROM erp_categories WHERE category_id = ? AND subcategory_id = ? ORDER BY code",
+    [categoria, sub]
+  );
+  if (codigos.length > 0) {
+    return {
+      erro: `O(s) c\xF3digo(s) do ERP ${codigos.map((c) => String(c.code)).join(", ")} ainda apontam para esta subcategoria. Desamarre-os em Categorias do ERP antes de apag\xE1-la.`,
+      codigo: "subcategory_linked_to_erp",
+      apagou: ""
+    };
+  }
+  await exec.run("DELETE FROM subcategories WHERE parent_id = ? AND id = ?", [categoria, sub]);
+  return { erro: "", codigo: "", apagou: String(linha.name) };
+}
 var SEPARADOR, chaveDoDestino, TETO_DE_LEITURA, AMOSTRA_DE_PARADOS, SEM_DESTINO;
 var init_erp_categorias = __esm({
   "server/src/erp-categorias.ts"() {
@@ -1066,6 +1113,7 @@ var init_erp_categorias = __esm({
     };
     __name(criarDestinoDoCodigo, "criarDestinoDoCodigo");
     __name(desfazerDestinoDoCodigo, "desfazerDestinoDoCodigo");
+    __name(apagarSubcategoria, "apagarSubcategoria");
   }
 });
 
@@ -5716,7 +5764,11 @@ adminRoutes.get("/state", h(async (req, res) => {
       position: Number(c.position) || 0,
       manual: Boolean(c.manual),
       groupId: c.group_id === null || c.group_id === void 0 ? null : String(c.group_id),
-      featured: Boolean(c.featured)
+      featured: Boolean(c.featured),
+      // As subcategorias de CADA categoria, inclusive das que estão dentro de
+      // uma categoria geral: o `menu` agrupa, e a tela que apaga subcategoria
+      // vazia precisa enxergar todas.
+      subcategories: subs.get(String(c.id)) ?? []
     })),
     // O painel vê tudo: inativo e sem categoria também — é ele quem resolve.
     products: await fetchProducts({ onlyActive: false }),
@@ -6188,6 +6240,15 @@ adminRoutes.delete("/categories/:id", h(async (req, res) => {
   await q.run("UPDATE categories SET group_id = NULL WHERE group_id = ?", [id]);
   await q.run("DELETE FROM categories WHERE id = ?", [id]);
   jsonOk(res, { ok: true });
+}));
+adminRoutes.delete("/categories/:id/subcategories/:sub", h(async (req, res) => {
+  await requireAdmin(req);
+  const r = await apagarSubcategoria(
+    String(req.params.id ?? ""),
+    String(req.params.sub ?? "")
+  );
+  if (r.erro !== "") fail(r.erro, r.codigo === "not_found" ? 404 : 409, r.codigo);
+  jsonOk(res, { ok: true, name: r.apagou });
 }));
 adminRoutes.patch("/categories/:id", h(async (req, res) => {
   await requireAdmin(req);
