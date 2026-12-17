@@ -174,3 +174,60 @@ export interface ValueProp {
   description: string;
   icon: string;
 }
+
+// ---------------------------------------------------------------------
+// Banners da home — carrossel do topo, cartões laterais e faixa promocional.
+// Editados em Painel → Banners; o formato é o de server/src/banners.ts.
+// ---------------------------------------------------------------------
+
+/** Para onde o banner leva. */
+export interface BannerLink {
+  /** `products`: todos os produtos. `none`: o banner não é clicável. */
+  type: 'products' | 'category' | 'url' | 'none';
+  category: string;
+  subcategory: string;
+  url: string;
+}
+
+export interface HeroSlide {
+  id: string;
+  image: string;
+  kicker: string;
+  title: string;
+  highlight: string;
+  subtitle: string;
+  /** Texto do botão. Vazio = sem botão; o banner inteiro vira o link. */
+  cta: string;
+  link: BannerLink;
+  /** Véu verde sobre a foto, para o texto branco ter leitura. */
+  veil: boolean;
+  active: boolean;
+}
+
+export interface SideBanner {
+  title: string;
+  subtitle: string;
+  /** Opcional. Sem imagem, o cartão usa o degradê de sempre. */
+  image: string;
+  link: BannerLink;
+  active: boolean;
+}
+
+export interface PromoBannerConfig {
+  image: string;
+  kicker: string;
+  title: string;
+  highlight: string;
+  text: string;
+  cta: string;
+  link: BannerLink;
+  active: boolean;
+}
+
+export interface Banners {
+  hero: HeroSlide[];
+  /** Sempre dois: o de cima e o de baixo. */
+  side: [SideBanner, SideBanner];
+  promo: PromoBannerConfig;
+}
+

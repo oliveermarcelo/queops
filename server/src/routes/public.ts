@@ -8,6 +8,7 @@ import { Router, type Request } from 'express';
 
 import { csrfToken, currentAdmin, currentCustomerId } from '../auth.ts';
 import { nextCounter, q, transaction } from '../db.ts';
+import { bannersDaVitrine, getBanners } from '../banners.ts';
 import { fail } from '../errors.ts';
 import { config } from '../config.ts';
 import {
@@ -103,6 +104,9 @@ publicRoutes.get('/catalog', h(async (req, res) => {
      */
     groups: await carregarGrupos({ apenasAtivos: true }),
     categories: parents.map((c) => ({ id: c.id, name: c.name, description: c.description })),
+    // Carrossel do topo, cartões laterais e faixa promocional — editados em
+    // Painel → Banners. Só o que está ligado.
+    banners: bannersDaVitrine(await getBanners()),
     /*
      * O menu sai de `montarMenu`, que é o mesmo código que o painel usa.
      *

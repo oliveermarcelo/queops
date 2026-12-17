@@ -16,7 +16,8 @@ import { encryptPayload } from '../crypto.ts';
 import { placeholders, q, type Row } from '../db.ts';
 import { fail } from '../errors.ts';
 import {
-  amarrarCategoria, apagarSubcategoria, criarDestinoDoCodigo, desfazerDestinoDoCodigo,
+  amarrarCategoria, apagarCategoria, apagarSubcategoria, criarDestinoDoCodigo,
+  desfazerDestinoDoCodigo, renomearCategoria, renomearSubcategoria,
   detalheDeProdutosSemCategoria, erpCategoriaParaApi, espelharArvoreDoErp,
   produtosSemCategoria, reaplicarCodigo, registrarCodigoOrfao,
 } from '../erp-categorias.ts';
@@ -27,6 +28,7 @@ import { diasDeFabricacao } from '../fabricacao.ts';
 import {
   body, bodyBool, bodyFloat, bodyInt, bodyStr, brl, digits, iso, jsonOk, queryStr,
 } from '../http.ts';
+import { getBanners, salvarBanners } from '../banners.ts';
 import { conferirMidia, guardarImagem } from '../midia.ts';
 import {
   apagarGrupo, carregarGrupos, gravarGrupo, type GrupoPedido,
@@ -153,6 +155,7 @@ adminRoutes.get('/state', h(async (req, res) => {
         // vazia precisa enxergar todas.
         subcategories: subs.get(String(c.id)) ?? [],
       })),
+    banners: await getBanners(),
     // O painel vê tudo: inativo e sem categoria também — é ele quem resolve.
     products: await fetchProducts({ onlyActive: false }),
     /*
@@ -933,40 +936,20 @@ adminRoutes.delete('/categories/:id', h(async (req, res) => {
   await requireAdmin(req);
   const id = String(req.params.id ?? '');
 
-  const linha = await q.one('SELECT id, manual FROM categories WHERE id = ?', [id]);
-  if (linha === null) fail('Categoria não encontrada.', 404, 'not_found');
-  if (!Number(linha.manual)) {
-    fail(
-      'Esta categoria veio do ERP e voltaria na próxima sincronização. '
-      + 'Só dá para apagar as categorias gerais criadas aqui.',
-      409,
-      'category_from_erp',
-    );
-  }
-
-  const comProdutos = await q.one(
-    'SELECT COUNT(*) AS n FROM products WHERE category = ?',
-    [id],
-  );
-  if (Number(comProdutos?.n ?? 0) > 0) {
-    fail(
-      `Existem ${comProdutos!.n} produto(s) nesta categoria. Mova-os antes de apagá-la.`,
-      409,
-      'category_has_products',
-    );
-  }
-
-  await q.run('UPDATE categories SET group_id = NULL WHERE group_id = ?', [id]);
-  await q.run('DELETE FROM categories WHERE id = ?', [id]);
+  const r = await apagarCategoria(id);
+  if (r.erro !== '') fail(r.erro, r.codigo === 'not_found' ? 404 : 409, r.codigo);
   jsonOk(res, { ok: true });
 }));
 
 /**
  * PATCH /api/admin/categories/:id — a vitrine de uma categoria.
  *
- * Só mexe no que é DA LOJA: foto, frase e se aparece na home. Nome e hierarquia
- * continuam vindo do ERP de propósito — renomear aqui faria o nome deixar de
- * bater com o do outro lado, e a tela de amarração ficaria impossível de ler.
+ * Mexe no que é DA LOJA: nome, foto, frase e se aparece na home.
+ *
+ * O nome passou a ser editável a pedido da loja: quem monta o menu é ela, e o
+ * nome que o ERP usa internamente nem sempre é o que o cliente deve ler. O
+ * nome do ERP continua guardado em `erp_categories` e aparece ao lado na tela
+ * de amarração, então as duas pontas seguem legíveis.
  *
  * Campo ausente não é mexido. Isso permite à tela salvar só o que mudou, e
  * impede que uma tela antiga, que não conhece um campo novo, o apague ao gravar.
@@ -986,6 +969,18 @@ adminRoutes.delete('/categories/:id/subcategories/:sub', h(async (req, res) => {
   jsonOk(res, { ok: true, name: r.apagou });
 }));
 
+/**
+ * PATCH /api/admin/categories/:id/subcategories/:sub — renomeia a subcategoria.
+ */
+adminRoutes.patch('/categories/:id/subcategories/:sub', h(async (req, res) => {
+  await requireAdmin(req);
+  const r = await renomearSubcategoria(
+    String(req.params.id ?? ''), String(req.params.sub ?? ''), body(req).name,
+  );
+  if (r.erro !== '') fail(r.erro, r.codigo === 'not_found' ? 404 : 422, r.codigo);
+  jsonOk(res, { ok: true, name: r.nome });
+}));
+
 adminRoutes.patch('/categories/:id', h(async (req, res) => {
   await requireAdmin(req);
   const id = String(req.params.id ?? '');
@@ -993,6 +988,15 @@ adminRoutes.patch('/categories/:id', h(async (req, res) => {
 
   const campos: string[] = [];
   const valores: unknown[] = [];
+
+  // O nome vai por um caminho próprio: ele também acerta o rótulo gravado nos
+  // produtos, e não pode ser confundido com "nada mudou" quando vem igual.
+  let renomeou = false;
+  if (b.name !== undefined) {
+    const r = await renomearCategoria(id, b.name);
+    if (r.erro !== '') fail(r.erro, r.codigo === 'not_found' ? 404 : 422, r.codigo);
+    renomeou = true;
+  }
 
   if (typeof b.image === 'string') {
     campos.push('image = ?');
@@ -1053,13 +1057,15 @@ adminRoutes.patch('/categories/:id', h(async (req, res) => {
     valores.push(grupo === '' ? null : grupo);
   }
 
-  if (campos.length === 0) fail('Nada a alterar.', 422, 'no_fields');
+  if (campos.length === 0 && !renomeou) fail('Nada a alterar.', 422, 'no_fields');
 
-  const mudou = await q.run(
-    `UPDATE categories SET ${campos.join(', ')} WHERE id = ?`,
-    [...valores, id],
-  );
-  if (mudou === 0) fail('Categoria não encontrada.', 404, 'not_found');
+  if (campos.length > 0) {
+    const mudou = await q.run(
+      `UPDATE categories SET ${campos.join(', ')} WHERE id = ?`,
+      [...valores, id],
+    );
+    if (mudou === 0 && !renomeou) fail('Categoria não encontrada.', 404, 'not_found');
+  }
 
   /*
    * Devolve a lista inteira já atualizada, como as telas de usuário e de
@@ -1200,6 +1206,19 @@ adminRoutes.delete('/coupons/:id', h(async (req, res) => {
   await requireAdmin(req);
   await q.run('DELETE FROM coupons WHERE id = ?', [req.params.id]);
   jsonOk(res, { ok: true });
+}));
+
+/**
+ * PUT /api/admin/banners — grava os banners da home.
+ *
+ * Vai o conjunto inteiro (carrossel, laterais e faixa), e não um remendo: a
+ * ordem dos slides é parte do dado, e mesclar listas por posição trocaria o
+ * texto de um slide com a imagem de outro. O que vier fora do formato é
+ * normalizado, nunca recusado — a tela mostra de volta o que ficou gravado.
+ */
+adminRoutes.put('/banners', h(async (req, res) => {
+  await requireAdmin(req);
+  jsonOk(res, { banners: await salvarBanners(body(req)) });
 }));
 
 // PUT /api/admin/settings | shipping | recovery

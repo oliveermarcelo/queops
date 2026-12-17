@@ -11,7 +11,7 @@
  */
 
 import { api } from '../api/client';
-import { MenuCategory, Product } from '../types';
+import { Banners, MenuCategory, Product } from '../types';
 import {
   AdminState, OrderStatus, Coupon, StoreSettings, IntegrationConfig,
   IntegrationId, AbandonedStatus, RecoveryConfig, ShippingConfig, TrackingEvent, Webhook,
@@ -375,6 +375,8 @@ export function updateCategoryShowcase(
   id: string,
   patch: {
     image?: string; blurb?: string; home?: boolean; position?: number;
+    /** Nome da categoria na loja. O id (o endereço) não muda. */
+    name?: string;
     /** Categoria geral em que esta fica. String vazia desagrupa. */
     groupId?: string;
   },
@@ -402,10 +404,25 @@ export function deleteCategory(id: string): Promise<void> {
  * Apaga uma subcategoria VAZIA. O servidor recusa (409, com a explicação) se
  * ela tiver produto, grupo de variações ou código do ERP amarrado.
  */
+export function renameSubcategory(category: string, sub: string, name: string): Promise<void> {
+  return api.patch(
+    `/admin/categories/${encodeURIComponent(category)}/subcategories/${encodeURIComponent(sub)}`,
+    { name },
+  );
+}
+
 export function deleteSubcategory(category: string, sub: string): Promise<void> {
   return api.del(
     `/admin/categories/${encodeURIComponent(category)}/subcategories/${encodeURIComponent(sub)}`,
   );
+}
+
+/**
+ * Grava os banners da home — o conjunto inteiro, na ordem em que estão.
+ * Devolve o que ficou gravado, já com os ajustes do servidor.
+ */
+export function saveBanners(banners: Banners): Promise<{ banners: Banners }> {
+  return api.put('/admin/banners', banners);
 }
 
 /** Trocar a própria senha exige a atual — a sessão aberta não basta. */

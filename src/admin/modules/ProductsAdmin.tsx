@@ -41,9 +41,21 @@ interface ProductsAdminProps {
    * nomes são justamente o que ela não sabe.
    */
   apenasSemCategoria?: boolean;
+  /**
+   * Abre a tela mostrando só os produtos de uma categoria (e, se vier, de uma
+   * subcategoria dela) — inclusive os que estão fora da vitrine.
+   *
+   * Quem liga isto é a tela Vitrine das Categorias. Ela dizia "1 produto"
+   * numa subcategoria que a loja mostrava vazia, e não havia como descobrir
+   * QUAL: era um produto fora da vitrine, que a busca por nome não acha se a
+   * pessoa não sabe o nome.
+   */
+  categoriaInicial?: { category: string; subcategory: string | null } | null;
 }
 
-export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAdminProps) {
+export default function ProductsAdmin({
+  apenasSemCategoria = false, categoriaInicial = null,
+}: ProductsAdminProps) {
   const {
     state, upsertProduct, deleteProduct, moverProdutosParaCategoria,
     liberarTravasDoProduto, liberarTravasEmMassa,
@@ -71,6 +83,7 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
    */
   const [vendoTravas, setVendoTravas] = useState(false);
   const [filtroTrava, setFiltroTrava] = useState('');
+  const [filtroCategoria, setFiltroCategoria] = useState(categoriaInicial);
   /*
    * O resultado do lote vive AQUI, e não dentro da barra.
    *
@@ -124,13 +137,18 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
     const q = query.toLowerCase();
     const base = soSemCategoria ? semCategoria : state.products;
     return base.filter((p) => {
+      if (filtroCategoria !== null) {
+        if (p.category !== filtroCategoria.category) return false;
+        if (filtroCategoria.subcategory !== null
+          && (p.subcategory ?? '') !== filtroCategoria.subcategory) return false;
+      }
       if (filtroTrava !== '') {
         const travas = p.lockedFields ?? [];
         if (filtroTrava === '*' ? travas.length === 0 : !travas.includes(filtroTrava)) return false;
       }
       return p.name.toLowerCase().includes(q) || p.categoryLabel.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
     });
-  }, [state.products, semCategoria, soSemCategoria, query, filtroTrava]);
+  }, [state.products, semCategoria, soSemCategoria, query, filtroTrava, filtroCategoria]);
 
   /*
    * A seleção guarda IDS, e não produtos.
@@ -211,6 +229,34 @@ export default function ProductsAdmin({ apenasSemCategoria = false }: ProductsAd
         )}
         <Btn onClick={() => setEditing(blank())}><Plus size={16} /> Novo produto</Btn>
       </div>
+
+      {filtroCategoria !== null && (() => {
+        const cat = state.menu.find((c) => c.id === filtroCategoria.category)
+          ?? (state.allCategories ?? []).find((c) => c.id === filtroCategoria.category);
+        const sub = filtroCategoria.subcategory === null
+          ? null
+          : (state.allCategories ?? [])
+            .find((c) => c.id === filtroCategoria.category)?.subcategories
+            ?.find((s) => s.id === filtroCategoria.subcategory);
+        const fora = filtered.filter((p) => p.active === false).length;
+        return (
+          <div
+            id="category-filter-banner"
+            className="flex items-center justify-between gap-3 flex-wrap text-xs text-gray-800 bg-primary-blue/5 border border-primary-blue/20 rounded-xl px-4 py-3 leading-relaxed"
+          >
+            <span>
+              Mostrando <b>{filtered.length}</b> produto(s) de{' '}
+              <b>{cat?.name ?? filtroCategoria.category}</b>
+              {filtroCategoria.subcategory !== null && (
+                <> › <b>{sub?.name ?? filtroCategoria.subcategory}</b></>
+              )}
+              {fora > 0 && <>, sendo <b>{fora} fora da vitrine</b> (a loja não mostra)</>}.
+              {filtered.length > 0 && ' Para tirá-los daqui, marque-os e mova para outra categoria.'}
+            </span>
+            <Btn variant="ghost" onClick={() => setFiltroCategoria(null)}>Ver todos os produtos</Btn>
+          </div>
+        );
+      })()}
 
       {filtroTrava !== '' && (
         <div

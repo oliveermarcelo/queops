@@ -11,7 +11,8 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
-import type { MenuCategory, Product, Category, ProductGroup } from '../types';
+import type { Banners, MenuCategory, Product, Category, ProductGroup } from '../types';
+import { DEFAULT_BANNERS } from '../banners';
 
 export interface StorePublicSettings {
   name: string;
@@ -57,6 +58,14 @@ interface CatalogValue {
   allProducts: Product[];
   categories: Category[];
   menu: MenuCategory[];
+  /**
+   * Carrossel do topo, cartões laterais e faixa promocional.
+   *
+   * Nunca é nulo: enquanto o catálogo carrega (e num servidor de versão
+   * anterior, que não manda o campo) vale o padrão. Quem desenha banner
+   * confere `loading` para não mostrar o padrão e trocar meio segundo depois.
+   */
+  banners: Banners;
   settings: StorePublicSettings | null;
   /** Quem está vendo é do painel? Decide se a loja fechada mostra o aviso. */
   admin: boolean;
@@ -69,12 +78,44 @@ interface CatalogValue {
 
 const Ctx = createContext<CatalogValue | null>(null);
 
+/**
+ * Tira do menu as subcategorias sem nenhum produto à venda.
+ *
+ * A subcategoria continua existindo no cadastro — a loja pode estar montando,
+ * ou o produto dela está fora da vitrine por um tempo. Mas o cliente clicava
+ * nela e caía em "nenhum produto encontrado": um beco no menu, que só some
+ * quando alguém lembra de apagar a subcategoria no painel.
+ *
+ * Só as subcategorias saem. A categoria de primeiro nível fica mesmo vazia:
+ * ela tem foto, lugar na home e ordem escolhidos à mão, e sumir com ela
+ * sozinha mudaria o desenho da loja sem ninguém ter pedido.
+ *
+ * Numa categoria GERAL, os itens de dentro são outras categorias, e não
+ * subcategorias — por isso a conta olha os dois casos.
+ */
+function menuSemPrateleiraVazia(menu: MenuCategory[], produtos: Product[]): MenuCategory[] {
+  // Antes de o catálogo chegar não há como saber o que está vazio.
+  if (produtos.length === 0) return menu;
+  const comProduto = new Set<string>();
+  for (const p of produtos) {
+    comProduto.add(p.category);
+    if (p.subcategory) comProduto.add(`${p.category}/${p.subcategory}`);
+  }
+  return menu.map((c) => {
+    const subs = c.subcategories.filter(
+      (s) => comProduto.has(`${c.id}/${s.id}`) || comProduto.has(s.id),
+    );
+    return subs.length === c.subcategories.length ? c : { ...c, subcategories: subs };
+  });
+}
+
 interface CatalogResponse {
   products: Product[];
   groups?: ProductGroup[] & { [k: number]: GrupoDoServidor };
   categories: Category[];
   menu: MenuCategory[];
   settings: StorePublicSettings;
+  banners?: Banners;
 }
 
 /** O grupo como o servidor manda: conteúdo de vitrine mais eixos e variações. */
@@ -201,7 +242,8 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       products,
       allProducts,
       categories: data?.categories ?? [],
-      menu: data?.menu ?? [],
+      menu: menuSemPrateleiraVazia(data?.menu ?? [], allProducts),
+      banners: data?.banners ?? DEFAULT_BANNERS,
       settings: data?.settings ?? null,
       admin: data?.admin === true,
       loading,

@@ -1137,3 +1137,152 @@ export async function apagarSubcategoria(
   return { erro: '', codigo: '', apagou: String(linha.name) };
 }
 
+/** Nome de categoria como a loja aceita: sem espaço sobrando, até 120 letras. */
+function nomeLimpo(bruto: unknown): string {
+  return (typeof bruto === 'string' ? bruto : '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/**
+ * Renomeia uma categoria da loja.
+ *
+ * Só o NOME muda. O id (o slug que vai no endereço e que os produtos guardam)
+ * fica como está: trocar o id quebraria todo link já indexado e obrigaria a
+ * reescrever cada produto, por um ganho que ninguém vê.
+ *
+ * O nome do ERP não é tocado: ele mora em `erp_categories`, e a tela de
+ * amarração continua mostrando os dois lado a lado — "código 68 · Fotos e
+ * Porta Retratos" do ERP, amarrado em "Porta-retratos" da loja.
+ *
+ * O rótulo gravado em cada produto (`category_label`) acompanha, mas só onde
+ * ele era igual ao nome antigo: em muitos produtos o rótulo é o nome da
+ * categoria do ERP de onde a peça veio, e esse não é o que está sendo
+ * renomeado.
+ */
+export async function renomearCategoria(
+  id: string,
+  nomeBruto: unknown,
+  exec: Q = q,
+): Promise<{ erro: string; codigo: string; nome: string }> {
+  const nome = nomeLimpo(nomeBruto);
+  if (nome === '') return { erro: 'Informe o nome da categoria.', codigo: 'invalid_name', nome: '' };
+
+  const linha = await exec.one('SELECT name FROM categories WHERE id = ?', [id]);
+  if (linha === null) return { erro: 'Categoria não encontrada.', codigo: 'not_found', nome: '' };
+
+  const antigo = String(linha.name);
+  if (antigo === nome) return { erro: '', codigo: '', nome };
+
+  await exec.run('UPDATE categories SET name = ? WHERE id = ?', [nome, id]);
+  await exec.run(
+    'UPDATE products SET category_label = ? WHERE category = ? AND category_label = ?',
+    [nome, id, antigo],
+  );
+  await exec.run(
+    'UPDATE product_groups SET category_label = ? WHERE category = ? AND category_label = ?',
+    [nome, id, antigo],
+  );
+  return { erro: '', codigo: '', nome };
+}
+
+/** Renomeia uma subcategoria. Como na categoria, o id não muda. */
+export async function renomearSubcategoria(
+  categoria: string,
+  sub: string,
+  nomeBruto: unknown,
+  exec: Q = q,
+): Promise<{ erro: string; codigo: string; nome: string }> {
+  const nome = nomeLimpo(nomeBruto);
+  if (nome === '') return { erro: 'Informe o nome da subcategoria.', codigo: 'invalid_name', nome: '' };
+
+  const linha = await exec.one(
+    'SELECT name FROM subcategories WHERE parent_id = ? AND id = ?', [categoria, sub],
+  );
+  if (linha === null) return { erro: 'Subcategoria não encontrada.', codigo: 'not_found', nome: '' };
+
+  const antigo = String(linha.name);
+  if (antigo === nome) return { erro: '', codigo: '', nome };
+
+  await exec.run(
+    'UPDATE subcategories SET name = ? WHERE parent_id = ? AND id = ?', [nome, categoria, sub],
+  );
+  await exec.run(
+    `UPDATE products SET category_label = ?
+      WHERE category = ? AND subcategory = ? AND category_label = ?`,
+    [nome, categoria, sub, antigo],
+  );
+  return { erro: '', codigo: '', nome };
+}
+
+/**
+ * Apaga uma categoria VAZIA da loja — criada aqui ou vinda do ERP.
+ *
+ * Antes só saía a categoria geral criada no painel; a que veio do ERP era
+ * recusada com "voltaria na próxima sincronização". Isso deixou de ser verdade
+ * quando o espelhamento virou uma ação manual: a categoria que o ERP excluiu
+ * ficava no menu da loja, vazia, sem botão para tirar.
+ *
+ * As recusas são as mesmas da subcategoria, pelo mesmo motivo — nada pode
+ * ficar apontando para uma prateleira que não existe:
+ *
+ *  - produto dentro (contando o que está fora da vitrine), nela ou numa
+ *    subcategoria dela;
+ *  - grupo de variações dentro;
+ *  - código do ERP amarrado nela ou numa subcategoria dela.
+ *
+ * As subcategorias vazias vão junto (a chave estrangeira as leva). As
+ * categorias que estavam DENTRO dela, se for uma categoria geral, voltam para
+ * o primeiro nível — agrupar nunca moveu produto, e desagrupar também não.
+ */
+export async function apagarCategoria(
+  id: string,
+  exec: Q = q,
+): Promise<{ erro: string; codigo: string; apagou: string }> {
+  const linha = await exec.one('SELECT name FROM categories WHERE id = ?', [id]);
+  if (linha === null) return { erro: 'Categoria não encontrada.', codigo: 'not_found', apagou: '' };
+
+  const produtos = await exec.one(
+    'SELECT COUNT(*) AS n, COALESCE(SUM(active = 0), 0) AS fora FROM products WHERE category = ?',
+    [id],
+  );
+  const total = Number(produtos?.n ?? 0);
+  if (total > 0) {
+    const fora = Number(produtos?.fora ?? 0);
+    return {
+      erro: `Há ${total} produto(s) nesta categoria`
+        + (fora > 0 ? ` (${fora} fora da vitrine)` : '')
+        + '. Mova-os para outra antes de apagá-la.',
+      codigo: 'category_has_products',
+      apagou: '',
+    };
+  }
+
+  const grupos = Number((await exec.one(
+    'SELECT COUNT(*) AS n FROM product_groups WHERE category = ?', [id],
+  ))?.n ?? 0);
+  if (grupos > 0) {
+    return {
+      erro: `Há ${grupos} grupo(s) de variações nesta categoria. `
+        + 'Mude a categoria deles em Variações antes de apagá-la.',
+      codigo: 'category_has_groups',
+      apagou: '',
+    };
+  }
+
+  const codigos = await exec.all(
+    'SELECT code FROM erp_categories WHERE category_id = ? ORDER BY code', [id],
+  );
+  if (codigos.length > 0) {
+    return {
+      erro: `O(s) código(s) do ERP ${codigos.map((c) => String(c.code)).join(', ')} `
+        + 'ainda apontam para esta categoria (ou para uma subcategoria dela). '
+        + 'Desamarre-os em Categorias do ERP antes de apagá-la.',
+      codigo: 'category_linked_to_erp',
+      apagou: '',
+    };
+  }
+
+  await exec.run('UPDATE categories SET group_id = NULL WHERE group_id = ?', [id]);
+  await exec.run('DELETE FROM categories WHERE id = ?', [id]);
+  return { erro: '', codigo: '', apagou: String(linha.name) };
+}
+

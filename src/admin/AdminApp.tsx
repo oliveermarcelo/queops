@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard, Package, ShoppingCart, Users, Ticket,
   Plug, Settings, LogOut, Menu, Store, ShoppingBag, Truck, UserCog, FolderTree,
-  Image as ImageIcon, Layers,
+  Image as ImageIcon, Layers, GalleryHorizontal,
 } from 'lucide-react';
 import { AdminProvider } from './AdminContext';
 import { AdminUser, currentUser, logout } from './auth';
@@ -26,10 +26,11 @@ import UsersAdmin from './modules/UsersAdmin';
 import CategoriesAdmin from './modules/CategoriesAdmin';
 import VariacoesAdmin from './modules/VariacoesAdmin';
 import VitrineCategoriasAdmin from './modules/VitrineCategoriasAdmin';
+import BannersAdmin from './modules/BannersAdmin';
 
 type ModuleId =
   | 'dashboard' | 'products' | 'orders' | 'abandoned' | 'customers'
-  | 'coupons' | 'shipping' | 'integrations' | 'variacoes' | 'categories' | 'vitrine'
+  | 'coupons' | 'shipping' | 'integrations' | 'variacoes' | 'categories' | 'vitrine' | 'banners'
   | 'users' | 'settings';
 
 const NAV: { id: ModuleId; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
@@ -44,6 +45,7 @@ const NAV: { id: ModuleId; label: string; icon: React.ComponentType<{ size?: num
   { id: 'variacoes', label: 'Variações', icon: Layers },
   { id: 'categories', label: 'Categorias do ERP', icon: FolderTree },
   { id: 'vitrine', label: 'Vitrine das Categorias', icon: ImageIcon },
+  { id: 'banners', label: 'Banners', icon: GalleryHorizontal },
   { id: 'users', label: 'Usuários do Painel', icon: UserCog },
   { id: 'settings', label: 'Configurações', icon: Settings },
 ];
@@ -67,9 +69,18 @@ export default function AdminApp() {
    * daquele clique, não um estado que a pessoa tenha de desfazer depois.
    */
   const [filtrarSemCategoria, setFiltrarSemCategoria] = useState(false);
+  /*
+   * O mesmo, para "ver os produtos desta categoria": a tela de categorias sabe
+   * QUANTOS produtos há em cada uma, e a de produtos é quem sabe mostrá-los,
+   * editá-los e movê-los. O pedido vai daqui para lá.
+   */
+  const [filtrarCategoria, setFiltrarCategoria] = useState<
+    { category: string; subcategory: string | null } | null
+  >(null);
 
   const navegar = (id: ModuleId) => {
     setFiltrarSemCategoria(false);
+    setFiltrarCategoria(null);
     setActive(id);
   };
 
@@ -99,7 +110,12 @@ export default function AdminApp() {
   const renderModule = () => {
     switch (active) {
       case 'dashboard': return <Dashboard goTo={navegar} />;
-      case 'products': return <ProductsAdmin apenasSemCategoria={filtrarSemCategoria} />;
+      case 'products': return (
+        <ProductsAdmin
+          apenasSemCategoria={filtrarSemCategoria}
+          categoriaInicial={filtrarCategoria}
+        />
+      );
       case 'orders': return <OrdersAdmin />;
       case 'abandoned': return <AbandonedCartsAdmin />;
       case 'customers': return <CustomersAdmin />;
@@ -115,7 +131,16 @@ export default function AdminApp() {
           }}
         />
       );
-      case 'vitrine': return <VitrineCategoriasAdmin />;
+      case 'vitrine': return (
+        <VitrineCategoriasAdmin
+          verProdutos={(category, subcategory) => {
+            setFiltrarSemCategoria(false);
+            setFiltrarCategoria({ category, subcategory });
+            setActive('products');
+          }}
+        />
+      );
+      case 'banners': return <BannersAdmin />;
       case 'users': return <UsersAdmin />;
       case 'settings': return <SettingsAdmin />;
     }

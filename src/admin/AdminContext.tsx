@@ -14,7 +14,7 @@
 import React, {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { Product } from '../types';
+import { Banners, Product } from '../types';
 import {
   AdminState, Order, OrderStatus, Coupon, StoreSettings, IntegrationConfig,
   IntegrationId, AbandonedStatus, RecoveryConfig, Webhook, ShippingConfig, PanelUser,
@@ -53,9 +53,14 @@ interface AdminContextValue {
     id: string,
     patch: {
       image?: string; blurb?: string; home?: boolean; position?: number; groupId?: string;
+      name?: string;
     },
   ) => Promise<void>;
+  /** Renomeia uma subcategoria. O id dela (o endereço) não muda. */
+  renameSubcategory: (category: string, sub: string, name: string) => Promise<void>;
   createCategory: (name: string) => Promise<void>;
+  /** Grava os banners da home e devolve o que ficou gravado. */
+  saveBanners: (banners: Banners) => Promise<Banners>;
   deleteCategory: (id: string) => Promise<void>;
   /** Apaga uma subcategoria vazia; o servidor recusa se houver algo dentro. */
   deleteSubcategory: (category: string, sub: string) => Promise<void>;
@@ -319,9 +324,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
        * resolve com a verdade.
        */
       createCategory: (name) => mutate((s) => s, () => store.createCategory(name).then(() => undefined)),
+      saveBanners: async (banners) => {
+        const r = await store.saveBanners(banners);
+        if (alive.current) setState((s) => ({ ...s, banners: r.banners }));
+        return r.banners;
+      },
       deleteCategory: (id) => mutate((s) => s, () => store.deleteCategory(id)),
       deleteSubcategory: (category, sub) =>
         mutate((s) => s, () => store.deleteSubcategory(category, sub)),
+      renameSubcategory: (category, sub, name) =>
+        mutate((s) => s, () => store.renameSubcategory(category, sub, name)),
 
       setOrderStatus: (id, status, cancelReason = '') =>
         mutate(

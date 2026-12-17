@@ -362,7 +362,7 @@ export default function App() {
             onAddToCart={handleAddToCart}
             onViewAll={() => selectCategory('destaques')}
           />
-          <PromoBanner onOpenProducts={() => selectCategory('all')} />
+          <PromoBanner onOpenProducts={() => selectCategory('all')} onSelectCategory={selectCategory} />
           <ProductRail
             eyebrow="Acabou de chegar"
             title="Novidades"

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { MenuCategory, Product } from '../types';
+import { Banners, MenuCategory, Product } from '../types';
 
 export type OrderStatus =
   | 'pending'
@@ -393,6 +393,8 @@ export interface ProductGroupAdmin {
 export interface AdminState {
   /** Taxonomia de categorias, para os seletores do painel. */
   menu: MenuCategory[];
+  /** Banners da home, inclusive os desligados. Ausente em servidor antigo. */
+  banners?: Banners;
   products: Product[];
   orders: Order[];
   customers: Customer[];
