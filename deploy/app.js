@@ -587,11 +587,11 @@ async function traduzirCodigo(code, exec = q) {
     [c]
   );
   if (row === null) return { destino: null, conhecido: false, nome: "" };
-  const categoria = row.category_id === null ? "" : String(row.category_id);
-  if (categoria === "") return { destino: null, conhecido: true, nome: String(row.name) };
+  const categoria2 = row.category_id === null ? "" : String(row.category_id);
+  if (categoria2 === "") return { destino: null, conhecido: true, nome: String(row.name) };
   return {
     destino: {
-      category: categoria,
+      category: categoria2,
       subcategory: row.subcategory_id === null ? null : String(row.subcategory_id)
     },
     conhecido: true,
@@ -608,9 +608,9 @@ async function mapaDeCodigos(exec = q) {
   }
   return mapa;
 }
-function codigoNoMapa(mapa, categoria, sub) {
+function codigoNoMapa(mapa, categoria2, sub) {
   if (mapa === void 0) return null;
-  const cat = String(categoria ?? "");
+  const cat = String(categoria2 ?? "");
   if (cat === "") return null;
   const s = sub === null || sub === void 0 ? "" : String(sub);
   if (s !== "") {
@@ -676,14 +676,14 @@ function slugificar(nome) {
 }
 function slugUnico(base3, usados) {
   const inicial = base3 === "" ? "categoria" : base3;
-  let slug = inicial;
+  let slug2 = inicial;
   let n = 2;
-  while (usados.has(slug)) {
-    slug = `${inicial.slice(0, 96)}-${n}`;
+  while (usados.has(slug2)) {
+    slug2 = `${inicial.slice(0, 96)}-${n}`;
     n++;
   }
-  usados.add(slug);
-  return slug;
+  usados.add(slug2);
+  return slug2;
 }
 async function espelharArvoreDoErp() {
   return transaction(async (tx) => {
@@ -752,14 +752,14 @@ async function espelharArvoreDoErp() {
     const slugPorCodigo = /* @__PURE__ */ new Map();
     let posicao = 0;
     for (const c of raizes) {
-      const slug = slugUnico(slugificar(String(c.name)), slugsRaiz);
-      const vitrine = vitrineAntiga.get(slug) ?? { image: "", blurb: "", home: 0, group: null };
+      const slug2 = slugUnico(slugificar(String(c.name)), slugsRaiz);
+      const vitrine = vitrineAntiga.get(slug2) ?? { image: "", blurb: "", home: 0, group: null };
       await tx.run(
         `INSERT INTO categories
            (id, name, description, icon, featured, position, image, blurb, home, group_id, manual)
          VALUES (?,?,?,?,0,?,?,?,?,?,0)`,
         [
-          slug,
+          slug2,
           String(c.name).slice(0, 120),
           "",
           "",
@@ -770,7 +770,7 @@ async function espelharArvoreDoErp() {
           vitrine.group
         ]
       );
-      slugPorCodigo.set(String(c.code), { categoria: slug, sub: null });
+      slugPorCodigo.set(String(c.code), { categoria: slug2, sub: null });
       posicao++;
     }
     let subcategorias = 0;
@@ -782,12 +782,12 @@ async function espelharArvoreDoErp() {
       if (destinoPai === void 0) continue;
       const usados = slugsPorPai.get(destinoPai.categoria) ?? /* @__PURE__ */ new Set();
       slugsPorPai.set(destinoPai.categoria, usados);
-      const slug = slugUnico(slugificar(String(c.name)), usados);
+      const slug2 = slugUnico(slugificar(String(c.name)), usados);
       await tx.run(
         "INSERT INTO subcategories (parent_id, id, name, position) VALUES (?,?,?,?)",
-        [destinoPai.categoria, slug, String(c.name).slice(0, 120), subcategorias]
+        [destinoPai.categoria, slug2, String(c.name).slice(0, 120), subcategorias]
       );
-      slugPorCodigo.set(String(c.code), { categoria: destinoPai.categoria, sub: slug });
+      slugPorCodigo.set(String(c.code), { categoria: destinoPai.categoria, sub: slug2 });
       subcategorias++;
     }
     await tx.run("UPDATE erp_categories SET category_id = NULL, subcategory_id = NULL");
@@ -931,7 +931,7 @@ async function criarDestinoDoCodigo(code, exec = q) {
     const usados2 = new Set(
       (await exec.all("SELECT id FROM subcategories WHERE parent_id = ?", [categoriaDoPai])).map((s) => String(s.id))
     );
-    const slug2 = slugUnico(slugificar(nome), usados2);
+    const slug3 = slugUnico(slugificar(nome), usados2);
     const posicao2 = Number(
       (await exec.one(
         "SELECT COALESCE(MAX(position), -1) + 1 AS n FROM subcategories WHERE parent_id = ?",
@@ -940,14 +940,14 @@ async function criarDestinoDoCodigo(code, exec = q) {
     );
     await exec.run(
       "INSERT INTO subcategories (parent_id, id, name, position) VALUES (?,?,?,?)",
-      [categoriaDoPai, slug2, nome, posicao2]
+      [categoriaDoPai, slug3, nome, posicao2]
     );
-    const { erro: erro2, liberados: liberados2 } = await amarrarCategoria(c, categoriaDoPai, slug2, exec);
+    const { erro: erro2, liberados: liberados2 } = await amarrarCategoria(c, categoriaDoPai, slug3, exec);
     if (erro2 !== "") return { ...SEM_DESTINO, erro: erro2 };
     return {
       erro: "",
       categoria: categoriaDoPai,
-      subcategoria: slug2,
+      subcategoria: slug3,
       dentroDe: String(mae.name),
       liberados: liberados2
     };
@@ -955,7 +955,7 @@ async function criarDestinoDoCodigo(code, exec = q) {
   const usados = new Set(
     (await exec.all("SELECT id FROM categories")).map((x) => String(x.id))
   );
-  const slug = slugUnico(slugificar(nome), usados);
+  const slug2 = slugUnico(slugificar(nome), usados);
   const posicao = Number(
     (await exec.one("SELECT COALESCE(MAX(position), -1) + 1 AS n FROM categories"))?.n ?? 0
   );
@@ -963,11 +963,11 @@ async function criarDestinoDoCodigo(code, exec = q) {
     `INSERT INTO categories
        (id, name, description, icon, featured, position, image, blurb, home, group_id, manual)
      VALUES (?,?,'','',0,?,'','',0,NULL,0)`,
-    [slug, nome, posicao]
+    [slug2, nome, posicao]
   );
-  const { erro, liberados } = await amarrarCategoria(c, slug, null, exec);
+  const { erro, liberados } = await amarrarCategoria(c, slug2, null, exec);
   if (erro !== "") return { ...SEM_DESTINO, erro };
-  return { erro: "", categoria: slug, subcategoria: null, dentroDe: "", liberados };
+  return { erro: "", categoria: slug2, subcategoria: null, dentroDe: "", liberados };
 }
 async function desfazerDestinoDoCodigo(code, exec = q) {
   const c = normalizarCodigo(code);
@@ -976,11 +976,11 @@ async function desfazerDestinoDoCodigo(code, exec = q) {
   if (linha.category_id === null) {
     return { erro: "Este c\xF3digo n\xE3o est\xE1 amarrado a nada.", apagou: "", liberados: 0 };
   }
-  const categoria = String(linha.category_id);
+  const categoria2 = String(linha.category_id);
   const sub = linha.subcategory_id === null ? null : String(linha.subcategory_id);
   const comProdutos = Number((await exec.one(
     sub === null ? "SELECT COUNT(*) AS n FROM products WHERE category = ?" : "SELECT COUNT(*) AS n FROM products WHERE category = ? AND subcategory = ?",
-    sub === null ? [categoria] : [categoria, sub]
+    sub === null ? [categoria2] : [categoria2, sub]
   ))?.n ?? 0);
   if (comProdutos > 0) {
     return {
@@ -991,7 +991,7 @@ async function desfazerDestinoDoCodigo(code, exec = q) {
   }
   const outros = Number((await exec.one(
     sub === null ? "SELECT COUNT(*) AS n FROM erp_categories WHERE category_id = ? AND subcategory_id IS NULL AND code <> ?" : "SELECT COUNT(*) AS n FROM erp_categories WHERE category_id = ? AND subcategory_id = ? AND code <> ?",
-    sub === null ? [categoria, c] : [categoria, sub, c]
+    sub === null ? [categoria2, c] : [categoria2, sub, c]
   ))?.n ?? 0);
   if (outros > 0) {
     return {
@@ -1004,12 +1004,12 @@ async function desfazerDestinoDoCodigo(code, exec = q) {
   if (sub !== null) {
     const nome = String((await exec.one(
       "SELECT name FROM subcategories WHERE parent_id = ? AND id = ?",
-      [categoria, sub]
+      [categoria2, sub]
     ))?.name ?? sub);
-    await exec.run("DELETE FROM subcategories WHERE parent_id = ? AND id = ?", [categoria, sub]);
+    await exec.run("DELETE FROM subcategories WHERE parent_id = ? AND id = ?", [categoria2, sub]);
     return { erro: "", apagou: nome, liberados: 0 };
   }
-  const cat = await exec.one("SELECT name, manual FROM categories WHERE id = ?", [categoria]);
+  const cat = await exec.one("SELECT name, manual FROM categories WHERE id = ?", [categoria2]);
   if (cat === null) return { erro: "", apagou: "", liberados: 0 };
   if (Number(cat.manual)) {
     return {
@@ -1020,7 +1020,7 @@ async function desfazerDestinoDoCodigo(code, exec = q) {
   }
   const temSubs = Number((await exec.one(
     "SELECT COUNT(*) AS n FROM subcategories WHERE parent_id = ?",
-    [categoria]
+    [categoria2]
   ))?.n ?? 0);
   if (temSubs > 0) {
     return {
@@ -1029,14 +1029,14 @@ async function desfazerDestinoDoCodigo(code, exec = q) {
       liberados: 0
     };
   }
-  await exec.run("UPDATE categories SET group_id = NULL WHERE group_id = ?", [categoria]);
-  await exec.run("DELETE FROM categories WHERE id = ?", [categoria]);
+  await exec.run("UPDATE categories SET group_id = NULL WHERE group_id = ?", [categoria2]);
+  await exec.run("DELETE FROM categories WHERE id = ?", [categoria2]);
   return { erro: "", apagou: String(cat.name), liberados: 0 };
 }
-async function apagarSubcategoria(categoria, sub, exec = q) {
+async function apagarSubcategoria(categoria2, sub, exec = q) {
   const linha = await exec.one(
     "SELECT name FROM subcategories WHERE parent_id = ? AND id = ?",
-    [categoria, sub]
+    [categoria2, sub]
   );
   if (linha === null) {
     return { erro: "Subcategoria n\xE3o encontrada.", codigo: "not_found", apagou: "" };
@@ -1044,7 +1044,7 @@ async function apagarSubcategoria(categoria, sub, exec = q) {
   const produtos = await exec.one(
     `SELECT COUNT(*) AS n, COALESCE(SUM(active = 0), 0) AS fora
        FROM products WHERE category = ? AND subcategory = ?`,
-    [categoria, sub]
+    [categoria2, sub]
   );
   const total = Number(produtos?.n ?? 0);
   if (total > 0) {
@@ -1057,7 +1057,7 @@ async function apagarSubcategoria(categoria, sub, exec = q) {
   }
   const grupos = Number((await exec.one(
     "SELECT COUNT(*) AS n FROM product_groups WHERE category = ? AND subcategory = ?",
-    [categoria, sub]
+    [categoria2, sub]
   ))?.n ?? 0);
   if (grupos > 0) {
     return {
@@ -1068,7 +1068,7 @@ async function apagarSubcategoria(categoria, sub, exec = q) {
   }
   const codigos = await exec.all(
     "SELECT code FROM erp_categories WHERE category_id = ? AND subcategory_id = ? ORDER BY code",
-    [categoria, sub]
+    [categoria2, sub]
   );
   if (codigos.length > 0) {
     return {
@@ -1077,7 +1077,91 @@ async function apagarSubcategoria(categoria, sub, exec = q) {
       apagou: ""
     };
   }
-  await exec.run("DELETE FROM subcategories WHERE parent_id = ? AND id = ?", [categoria, sub]);
+  await exec.run("DELETE FROM subcategories WHERE parent_id = ? AND id = ?", [categoria2, sub]);
+  return { erro: "", codigo: "", apagou: String(linha.name) };
+}
+function nomeLimpo(bruto) {
+  return (typeof bruto === "string" ? bruto : "").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+async function renomearCategoria(id, nomeBruto, exec = q) {
+  const nome = nomeLimpo(nomeBruto);
+  if (nome === "") return { erro: "Informe o nome da categoria.", codigo: "invalid_name", nome: "" };
+  const linha = await exec.one("SELECT name FROM categories WHERE id = ?", [id]);
+  if (linha === null) return { erro: "Categoria n\xE3o encontrada.", codigo: "not_found", nome: "" };
+  const antigo = String(linha.name);
+  if (antigo === nome) return { erro: "", codigo: "", nome };
+  await exec.run("UPDATE categories SET name = ? WHERE id = ?", [nome, id]);
+  await exec.run(
+    "UPDATE products SET category_label = ? WHERE category = ? AND category_label = ?",
+    [nome, id, antigo]
+  );
+  await exec.run(
+    "UPDATE product_groups SET category_label = ? WHERE category = ? AND category_label = ?",
+    [nome, id, antigo]
+  );
+  return { erro: "", codigo: "", nome };
+}
+async function renomearSubcategoria(categoria2, sub, nomeBruto, exec = q) {
+  const nome = nomeLimpo(nomeBruto);
+  if (nome === "") return { erro: "Informe o nome da subcategoria.", codigo: "invalid_name", nome: "" };
+  const linha = await exec.one(
+    "SELECT name FROM subcategories WHERE parent_id = ? AND id = ?",
+    [categoria2, sub]
+  );
+  if (linha === null) return { erro: "Subcategoria n\xE3o encontrada.", codigo: "not_found", nome: "" };
+  const antigo = String(linha.name);
+  if (antigo === nome) return { erro: "", codigo: "", nome };
+  await exec.run(
+    "UPDATE subcategories SET name = ? WHERE parent_id = ? AND id = ?",
+    [nome, categoria2, sub]
+  );
+  await exec.run(
+    `UPDATE products SET category_label = ?
+      WHERE category = ? AND subcategory = ? AND category_label = ?`,
+    [nome, categoria2, sub, antigo]
+  );
+  return { erro: "", codigo: "", nome };
+}
+async function apagarCategoria(id, exec = q) {
+  const linha = await exec.one("SELECT name FROM categories WHERE id = ?", [id]);
+  if (linha === null) return { erro: "Categoria n\xE3o encontrada.", codigo: "not_found", apagou: "" };
+  const produtos = await exec.one(
+    "SELECT COUNT(*) AS n, COALESCE(SUM(active = 0), 0) AS fora FROM products WHERE category = ?",
+    [id]
+  );
+  const total = Number(produtos?.n ?? 0);
+  if (total > 0) {
+    const fora = Number(produtos?.fora ?? 0);
+    return {
+      erro: `H\xE1 ${total} produto(s) nesta categoria` + (fora > 0 ? ` (${fora} fora da vitrine)` : "") + ". Mova-os para outra antes de apag\xE1-la.",
+      codigo: "category_has_products",
+      apagou: ""
+    };
+  }
+  const grupos = Number((await exec.one(
+    "SELECT COUNT(*) AS n FROM product_groups WHERE category = ?",
+    [id]
+  ))?.n ?? 0);
+  if (grupos > 0) {
+    return {
+      erro: `H\xE1 ${grupos} grupo(s) de varia\xE7\xF5es nesta categoria. Mude a categoria deles em Varia\xE7\xF5es antes de apag\xE1-la.`,
+      codigo: "category_has_groups",
+      apagou: ""
+    };
+  }
+  const codigos = await exec.all(
+    "SELECT code FROM erp_categories WHERE category_id = ? ORDER BY code",
+    [id]
+  );
+  if (codigos.length > 0) {
+    return {
+      erro: `O(s) c\xF3digo(s) do ERP ${codigos.map((c) => String(c.code)).join(", ")} ainda apontam para esta categoria (ou para uma subcategoria dela). Desamarre-os em Categorias do ERP antes de apag\xE1-la.`,
+      codigo: "category_linked_to_erp",
+      apagou: ""
+    };
+  }
+  await exec.run("UPDATE categories SET group_id = NULL WHERE group_id = ?", [id]);
+  await exec.run("DELETE FROM categories WHERE id = ?", [id]);
   return { erro: "", codigo: "", apagou: String(linha.name) };
 }
 var SEPARADOR, chaveDoDestino, TETO_DE_LEITURA, AMOSTRA_DE_PARADOS, SEM_DESTINO;
@@ -1090,7 +1174,7 @@ var init_erp_categorias = __esm({
     __name(carregarCategorias, "carregarCategorias");
     __name(traduzirCodigo, "traduzirCodigo");
     SEPARADOR = "\0";
-    chaveDoDestino = /* @__PURE__ */ __name((categoria, sub) => `${categoria}${SEPARADOR}${sub ?? ""}`, "chaveDoDestino");
+    chaveDoDestino = /* @__PURE__ */ __name((categoria2, sub) => `${categoria2}${SEPARADOR}${sub ?? ""}`, "chaveDoDestino");
     __name(mapaDeCodigos, "mapaDeCodigos");
     __name(codigoNoMapa, "codigoNoMapa");
     __name(erpCategoriaParaApi, "erpCategoriaParaApi");
@@ -1114,6 +1198,10 @@ var init_erp_categorias = __esm({
     __name(criarDestinoDoCodigo, "criarDestinoDoCodigo");
     __name(desfazerDestinoDoCodigo, "desfazerDestinoDoCodigo");
     __name(apagarSubcategoria, "apagarSubcategoria");
+    __name(nomeLimpo, "nomeLimpo");
+    __name(renomearCategoria, "renomearCategoria");
+    __name(renomearSubcategoria, "renomearSubcategoria");
+    __name(apagarCategoria, "apagarCategoria");
   }
 });
 
@@ -1379,17 +1467,17 @@ async function gravarGrupo(idPedido, pedido) {
     if (idPedido !== "" && atual === null) {
       return { erro: "Grupo n\xE3o encontrado.", id: "" };
     }
-    const categoria = String(pedido.category ?? "").trim().slice(0, 100);
-    if (categoria === "") {
+    const categoria2 = String(pedido.category ?? "").trim().slice(0, 100);
+    if (categoria2 === "") {
       return { erro: "Escolha a categoria em que o grupo aparece na vitrine.", id: "" };
     }
-    const cat = await tx.one("SELECT id, name FROM categories WHERE id = ?", [categoria]);
-    if (cat === null) return { erro: `A loja n\xE3o tem a categoria "${categoria}".`, id: "" };
+    const cat = await tx.one("SELECT id, name FROM categories WHERE id = ?", [categoria2]);
+    if (cat === null) return { erro: `A loja n\xE3o tem a categoria "${categoria2}".`, id: "" };
     const subPedida = String(pedido.subcategory ?? "").trim().slice(0, 100);
     let sub = null;
     if (subPedida !== "") {
       sub = await tx.one("SELECT id, name FROM subcategories WHERE parent_id = ? AND id = ?", [
-        categoria,
+        categoria2,
         subPedida
       ]);
       if (sub === null) {
@@ -1408,7 +1496,7 @@ async function gravarGrupo(idPedido, pedido) {
       String(pedido.description ?? "").slice(0, 2e3),
       String(pedido.longDescription ?? "").slice(0, 2e4),
       String(pedido.image ?? "").slice(0, 500),
-      categoria,
+      categoria2,
       sub === null ? null : String(sub.id),
       String(sub?.name ?? cat.name).slice(0, 120),
       String(pedido.tag ?? "").trim().slice(0, 40) || null,
@@ -1552,17 +1640,17 @@ function problemaNoPdf(bytes) {
 }
 function problemaNoXml(bytes) {
   if (bytes.length === 0) return "O XML chegou vazio.";
-  let texto;
+  let texto2;
   try {
-    texto = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    texto2 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return "O XML precisa estar em UTF-8 \u2014 a NF-e autorizada sempre est\xE1.";
   }
-  if (texto.charCodeAt(0) === 65279) texto = texto.slice(1);
-  if (/<!\s*(DOCTYPE|ENTITY)/i.test(texto)) {
+  if (texto2.charCodeAt(0) === 65279) texto2 = texto2.slice(1);
+  if (/<!\s*(DOCTYPE|ENTITY)/i.test(texto2)) {
     return "O XML declara DOCTYPE ou ENTITY. NF-e autorizada n\xE3o tem declara\xE7\xE3o de entidade, e ela \xE9 a porta de entrada de XXE \u2014 o arquivo foi recusado.";
   }
-  const problema = problemaDeFormaDoXml(texto);
+  const problema = problemaDeFormaDoXml(texto2);
   return problema === "" ? "" : `O XML n\xE3o est\xE1 bem formado: ${problema}.`;
 }
 function problemaNasEntidades(trecho) {
@@ -1609,9 +1697,9 @@ function problemaDeFormaDoXml(s) {
   const foraDaRaiz = /* @__PURE__ */ __name(() => pilha.length === 0, "foraDaRaiz");
   while (i < s.length) {
     const abre = s.indexOf("<", i);
-    const texto = abre < 0 ? s.slice(i) : s.slice(i, abre);
-    if (foraDaRaiz() && texto.trim() !== "") return "h\xE1 texto fora do elemento raiz";
-    const problemaDeTexto = problemaNasEntidades(texto);
+    const texto2 = abre < 0 ? s.slice(i) : s.slice(i, abre);
+    if (foraDaRaiz() && texto2.trim() !== "") return "h\xE1 texto fora do elemento raiz";
+    const problemaDeTexto = problemaNasEntidades(texto2);
     if (problemaDeTexto !== "") return problemaDeTexto;
     if (abre < 0) break;
     if (s.startsWith("<!--", abre)) {
@@ -2497,8 +2585,8 @@ function detalheDoErro(body2) {
     if (e !== null && typeof e === "object") {
       const partes = [];
       for (const [campo, msgs] of Object.entries(e)) {
-        const texto = Array.isArray(msgs) ? msgs.map(String).join(", ") : String(msgs);
-        partes.push(`${campo}: ${texto}`);
+        const texto2 = Array.isArray(msgs) ? msgs.map(String).join(", ") : String(msgs);
+        partes.push(`${campo}: ${texto2}`);
       }
       if (partes.length > 0) return partes.join(" \xB7 ").slice(0, 300);
     }
@@ -2995,8 +3083,8 @@ function resumoDaResposta(dados) {
   for (const chave of ["error", "errors", "message"]) {
     const bruto = d[chave];
     if (bruto === null || bruto === void 0) continue;
-    const texto = typeof bruto === "string" ? bruto : detalheDoErro2(JSON.stringify({ [chave]: bruto }));
-    if (String(texto).trim() !== "") return String(texto).trim().slice(0, 400);
+    const texto2 = typeof bruto === "string" ? bruto : detalheDoErro2(JSON.stringify({ [chave]: bruto }));
+    if (String(texto2).trim() !== "") return String(texto2).trim().slice(0, 400);
   }
   if (lista.length === 0) return "a Envia respondeu com a lista vazia, sem nenhum motivo.";
   return `a Envia devolveu ${lista.length} item(ns), nenhum com pre\xE7o.`;
@@ -5018,8 +5106,8 @@ async function cotarTransportadoras(ship, cep, pesoGramas, itens, produtos, exec
   return todas.sort((a, b) => a.price - b.price);
 }
 __name(cotarTransportadoras, "cotarTransportadoras");
-function pesoEmGramas(texto, padrao = 500) {
-  const m = texto.match(/([\d.,]+)\s*(kg|g|gramas?|quilos?)?/i);
+function pesoEmGramas(texto2, padrao = 500) {
+  const m = texto2.match(/([\d.,]+)\s*(kg|g|gramas?|quilos?)?/i);
   if (!m) return padrao;
   const bruto = m[1].replace(/\.(?=\d{3}\b)/g, "").replace(",", ".");
   const n = Number(bruto);
@@ -5221,7 +5309,7 @@ function serializarTravas(campos) {
 }
 __name(serializarTravas, "serializarTravas");
 function converter(campo, valor2) {
-  const texto = /* @__PURE__ */ __name((max) => ({ valor: String(valor2 ?? "").slice(0, max) }), "texto");
+  const texto2 = /* @__PURE__ */ __name((max) => ({ valor: String(valor2 ?? "").slice(0, max) }), "texto");
   switch (campo) {
     case "name": {
       const n = String(valor2 ?? "").trim().slice(0, 255);
@@ -5322,9 +5410,9 @@ function converter(campo, valor2) {
      * escolhida à mão voltava a ser sobrescrita pelo ERP no ciclo seguinte.
      */
     case "image":
-      return texto(500);
+      return texto2(500);
     case "weightLabel":
-      return texto(120);
+      return texto2(120);
     /*
      * `productionDays` é o prazo de fabricação em DIAS ÚTEIS, inteiro.
      *
@@ -5370,16 +5458,16 @@ function converter(campo, valor2) {
       return { valor: t === "" ? null : t };
     }
     case "sku":
-      return texto(64);
+      return texto2(64);
     case "category":
-      return texto(100);
+      return texto2(100);
     case "categoryLabel":
-      return texto(120);
+      return texto2(120);
     case "description":
     case "ingredients":
-      return texto(2e3);
+      return texto2(2e3);
     case "longDescription":
-      return texto(2e4);
+      return texto2(2e4);
     default:
       return { valor: null, erro: "campo n\xE3o grav\xE1vel" };
   }
@@ -5509,12 +5597,12 @@ async function gravarProdutoDoErp(id, dto, exec = q) {
       [...valores, id]
     );
   }
-  const categoria = String(dto.category ?? (atual?.category ?? ""));
-  if (categoria !== "") {
-    const existe = await exec.one("SELECT id FROM categories WHERE id = ?", [categoria]);
+  const categoria2 = String(dto.category ?? (atual?.category ?? ""));
+  if (categoria2 !== "") {
+    const existe = await exec.one("SELECT id FROM categories WHERE id = ?", [categoria2]);
     if (existe === null) {
       resultado.warnings.push(
-        `a categoria "${categoria}" n\xE3o existe na loja: o produto n\xE3o vai aparecer no menu. Cadastre a categoria no painel ou use uma existente.`
+        `a categoria "${categoria2}" n\xE3o existe na loja: o produto n\xE3o vai aparecer no menu. Cadastre a categoria no painel ou use uma existente.`
       );
     }
   }
@@ -5545,8 +5633,8 @@ function mesmoValor(campo, a, b) {
     }, "numero");
     return numero3(a) === numero3(b);
   }
-  const texto = /* @__PURE__ */ __name((v) => String(v ?? "").replace(/\r\n?/g, "\n").trim(), "texto");
-  return texto(a) === texto(b);
+  const texto2 = /* @__PURE__ */ __name((v) => String(v ?? "").replace(/\r\n?/g, "\n").trim(), "texto");
+  return texto2(a) === texto2(b);
 }
 __name(mesmoValor, "mesmoValor");
 async function travarCamposEditados(id, dto, antes, exec = q, somente = null) {
@@ -5613,6 +5701,211 @@ __name(destravarEmMassa, "destravarEmMassa");
 // server/src/routes/admin.ts
 init_fabricacao();
 init_http();
+
+// server/src/banners.ts
+init_db();
+var MAX_SLIDES = 8;
+var PRODUTOS = { type: "products", category: "", subcategory: "", url: "" };
+var categoria = /* @__PURE__ */ __name((id) => ({
+  type: "category",
+  category: id,
+  subcategory: "",
+  url: ""
+}), "categoria");
+var DEFAULT_BANNERS = {
+  hero: [
+    {
+      id: "piramides",
+      image: "/banners/hero-piramides.jpg",
+      kicker: "Feito \xE0 m\xE3o desde 1996",
+      title: "Pir\xE2mides Artesanais",
+      highlight: "proporcionais \xE0 de Qu\xE9ops",
+      subtitle: "Pir\xE2mides de cobre e cristal lapidadas com t\xE9cnica pr\xF3pria, na geometria exata da Grande Pir\xE2mide.",
+      cta: "Ver pir\xE2mides",
+      link: categoria("piramides"),
+      veil: true,
+      active: true
+    },
+    {
+      id: "cristais",
+      image: "/banners/hero-cristais.jpg",
+      kicker: "Energia e equil\xEDbrio",
+      title: "Cristais Selecionados",
+      highlight: "",
+      subtitle: "Ametistas, quartzos e minerais escolhidos individualmente por proced\xEAncia e beleza natural.",
+      cta: "Ver cristais",
+      link: categoria("cristais"),
+      veil: true,
+      active: true
+    },
+    {
+      id: "incensos",
+      image: "/banners/hero-incensos.jpg",
+      kicker: "Aromas que acalmam",
+      title: "Incensos & Ess\xEAncias",
+      highlight: "",
+      subtitle: "Uma sele\xE7\xE3o completa de incensos, incens\xE1rios e difusores para criar momentos de paz.",
+      cta: "Ver incensos",
+      link: categoria("incensos"),
+      veil: true,
+      active: true
+    }
+  ],
+  side: [
+    {
+      title: "Enviamos para todo o mundo",
+      subtitle: "envio nacional e internacional, com embalagem pr\xF3pria",
+      image: "",
+      link: PRODUTOS,
+      active: true
+    },
+    {
+      title: "Destaques da loja",
+      subtitle: "as pe\xE7as preferidas dos clientes",
+      image: "",
+      link: categoria("destaques"),
+      active: true
+    }
+  ],
+  promo: {
+    image: "/banners/promo.jpg",
+    kicker: "Energia em cada ambiente",
+    title: "Da nossa lapida\xE7\xE3o",
+    highlight: "para o seu lar",
+    text: "Nosso objetivo \xE9 criar possibilidades para que as pessoas alcancem a Harmonia, a Felicidade e a Paz.",
+    cta: "Explorar o cat\xE1logo",
+    link: PRODUTOS,
+    active: true
+  }
+};
+var texto = /* @__PURE__ */ __name((v, max) => (typeof v === "string" ? v : "").replace(/\s+/g, " ").trim().slice(0, max), "texto");
+var ligado = /* @__PURE__ */ __name((v, padrao) => typeof v === "boolean" ? v : padrao, "ligado");
+var objeto = /* @__PURE__ */ __name((v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {}, "objeto");
+function imagem(v) {
+  const url = typeof v === "string" ? v.trim().slice(0, 500) : "";
+  if (/^\/[^/\\]/.test(url)) return url;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      new URL(url);
+      return url;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+__name(imagem, "imagem");
+function endereco(v) {
+  const url = typeof v === "string" ? v.trim().slice(0, 500) : "";
+  if (/^\/[^/\\]/.test(url) || url === "/") return url;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      new URL(url);
+      return url;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+__name(endereco, "endereco");
+var slug = /* @__PURE__ */ __name((v) => (typeof v === "string" ? v : "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 100), "slug");
+function link(v, padrao) {
+  const o = objeto(v);
+  const tipo = o.type;
+  if (tipo === "category") {
+    const cat = slug(o.category);
+    if (cat === "") return { ...PRODUTOS };
+    return { type: "category", category: cat, subcategory: slug(o.subcategory), url: "" };
+  }
+  if (tipo === "url") {
+    const url = endereco(o.url);
+    return url === "" ? { ...PRODUTOS } : { type: "url", category: "", subcategory: "", url };
+  }
+  if (tipo === "none") return { type: "none", category: "", subcategory: "", url: "" };
+  if (tipo === "products") return { ...PRODUTOS };
+  return { ...padrao };
+}
+__name(link, "link");
+function normalizarBanners(bruto) {
+  const o = objeto(bruto);
+  const usados = /* @__PURE__ */ new Set();
+  const hero = [];
+  const lista = Array.isArray(o.hero) ? o.hero : DEFAULT_BANNERS.hero;
+  for (const item of lista.slice(0, MAX_SLIDES)) {
+    const s = objeto(item);
+    let id = slug(s.id) || `slide-${hero.length + 1}`;
+    for (let n = 2; usados.has(id); n++) id = `${slug(s.id) || "slide"}-${n}`;
+    usados.add(id);
+    hero.push({
+      id,
+      image: imagem(s.image),
+      kicker: texto(s.kicker, 60),
+      title: texto(s.title, 60),
+      highlight: texto(s.highlight, 80),
+      subtitle: texto(s.subtitle, 200),
+      cta: texto(s.cta, 30),
+      link: link(s.link, PRODUTOS),
+      veil: ligado(s.veil, true),
+      active: ligado(s.active, true)
+    });
+  }
+  const lados = Array.isArray(o.side) ? o.side : [];
+  const lado = /* @__PURE__ */ __name((i) => {
+    const padrao = DEFAULT_BANNERS.side[i];
+    if (lados[i] === void 0) return { ...padrao, link: { ...padrao.link } };
+    const s = objeto(lados[i]);
+    return {
+      title: texto(s.title, 50),
+      subtitle: texto(s.subtitle, 90),
+      image: imagem(s.image),
+      link: link(s.link, padrao.link),
+      active: ligado(s.active, true)
+    };
+  }, "lado");
+  const p = o.promo === void 0 ? null : objeto(o.promo);
+  const promo = p === null ? { ...DEFAULT_BANNERS.promo, link: { ...DEFAULT_BANNERS.promo.link } } : {
+    image: imagem(p.image),
+    kicker: texto(p.kicker, 60),
+    title: texto(p.title, 60),
+    highlight: texto(p.highlight, 60),
+    text: texto(p.text, 240),
+    cta: texto(p.cta, 30),
+    link: link(p.link, PRODUTOS),
+    active: ligado(p.active, true)
+  };
+  return { hero, side: [lado(0), lado(1)], promo };
+}
+__name(normalizarBanners, "normalizarBanners");
+async function getBanners(exec = q) {
+  const linha = await exec.one(
+    "SELECT config_val FROM store_config WHERE config_key = ?",
+    ["banners"]
+  );
+  if (linha === null) return normalizarBanners(DEFAULT_BANNERS);
+  try {
+    return normalizarBanners(JSON.parse(String(linha.config_val)));
+  } catch {
+    return normalizarBanners(DEFAULT_BANNERS);
+  }
+}
+__name(getBanners, "getBanners");
+async function salvarBanners(bruto, exec = q) {
+  const banners = normalizarBanners(bruto);
+  await exec.run(
+    `INSERT INTO store_config (config_key, config_val) VALUES (?, ?)
+     ON DUPLICATE KEY UPDATE config_val = VALUES(config_val)`,
+    ["banners", JSON.stringify(banners)]
+  );
+  return banners;
+}
+__name(salvarBanners, "salvarBanners");
+function bannersDaVitrine(b) {
+  return { ...b, hero: b.hero.filter((s) => s.active) };
+}
+__name(bannersDaVitrine, "bannersDaVitrine");
+
+// server/src/routes/admin.ts
 init_variacoes();
 init_providers();
 init_store();
@@ -5770,6 +6063,7 @@ adminRoutes.get("/state", h(async (req, res) => {
       // vazia precisa enxergar todas.
       subcategories: subs.get(String(c.id)) ?? []
     })),
+    banners: await getBanners(),
     // O painel vê tudo: inativo e sem categoria também — é ele quem resolve.
     products: await fetchProducts({ onlyActive: false }),
     /*
@@ -5858,9 +6152,9 @@ adminRoutes.get("/state", h(async (req, res) => {
 adminRoutes.put("/erp-categories/:code", h(async (req, res) => {
   await requireAdmin(req);
   const b = body(req);
-  const categoria = b.category === null || b.category === void 0 ? null : bodyStr(b, "category", "", 100);
+  const categoria2 = b.category === null || b.category === void 0 ? null : bodyStr(b, "category", "", 100);
   const sub = b.subcategory === null || b.subcategory === void 0 ? null : bodyStr(b, "subcategory", "", 100);
-  const { erro, liberados } = await amarrarCategoria(String(req.params.code ?? ""), categoria, sub);
+  const { erro, liberados } = await amarrarCategoria(String(req.params.code ?? ""), categoria2, sub);
   if (erro !== "") fail(erro, 422, "invalid_link");
   jsonOk(res, {
     ok: true,
@@ -6093,15 +6387,15 @@ adminRoutes.post("/products/categoria", h(async (req, res) => {
   if (ids.length > LOTE_DE_CATEGORIA) {
     fail(`M\xE1ximo de ${LOTE_DE_CATEGORIA} produtos por vez.`, 422, "batch_too_large");
   }
-  const categoria = bodyStr(b, "category", "", 100);
-  if (categoria === "") fail("Escolha a categoria de destino.", 422, "invalid_category");
-  const cat = await q.one("SELECT id, name FROM categories WHERE id = ?", [categoria]);
-  if (cat === null) fail(`A loja n\xE3o tem a categoria "${categoria}".`, 422, "invalid_category");
+  const categoria2 = bodyStr(b, "category", "", 100);
+  if (categoria2 === "") fail("Escolha a categoria de destino.", 422, "invalid_category");
+  const cat = await q.one("SELECT id, name FROM categories WHERE id = ?", [categoria2]);
+  if (cat === null) fail(`A loja n\xE3o tem a categoria "${categoria2}".`, 422, "invalid_category");
   const subPedida = bodyStr(b, "subcategory", "", 100);
   let sub = null;
   if (subPedida !== "") {
     sub = await q.one("SELECT id, name FROM subcategories WHERE parent_id = ? AND id = ?", [
-      categoria,
+      categoria2,
       subPedida
     ]);
     if (sub === null) {
@@ -6112,7 +6406,7 @@ adminRoutes.post("/products/categoria", h(async (req, res) => {
     `UPDATE products
         SET category = ?, subcategory = ?, category_label = ?, pending_category_code = ''
       WHERE id IN (${placeholders(ids.length)})`,
-    [categoria, sub === null ? null : String(sub.id), String(sub?.name ?? cat.name), ...ids]
+    [categoria2, sub === null ? null : String(sub.id), String(sub?.name ?? cat.name), ...ids]
   );
   jsonOk(res, {
     ok: true,
@@ -6202,43 +6496,23 @@ adminRoutes.post("/categories", h(async (req, res) => {
   const nome = bodyStr(body(req), "name", "", 120).trim();
   if (nome === "") fail("Informe o nome da categoria.", 422, "invalid_name");
   const base3 = nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "categoria";
-  let slug = base3;
-  for (let n = 2; await q.one("SELECT id FROM categories WHERE id = ?", [slug]); n++) {
-    slug = `${base3}-${n}`;
+  let slug2 = base3;
+  for (let n = 2; await q.one("SELECT id FROM categories WHERE id = ?", [slug2]); n++) {
+    slug2 = `${base3}-${n}`;
   }
   const ultima = await q.one("SELECT MAX(position) AS p FROM categories");
   await q.run(
     `INSERT INTO categories (id, name, description, icon, featured, position, manual)
      VALUES (?,?,'','',0,?,1)`,
-    [slug, nome, (Number(ultima?.p) || 0) + 1]
+    [slug2, nome, (Number(ultima?.p) || 0) + 1]
   );
-  jsonOk(res, { ok: true, id: slug, name: nome }, 201);
+  jsonOk(res, { ok: true, id: slug2, name: nome }, 201);
 }));
 adminRoutes.delete("/categories/:id", h(async (req, res) => {
   await requireAdmin(req);
   const id = String(req.params.id ?? "");
-  const linha = await q.one("SELECT id, manual FROM categories WHERE id = ?", [id]);
-  if (linha === null) fail("Categoria n\xE3o encontrada.", 404, "not_found");
-  if (!Number(linha.manual)) {
-    fail(
-      "Esta categoria veio do ERP e voltaria na pr\xF3xima sincroniza\xE7\xE3o. S\xF3 d\xE1 para apagar as categorias gerais criadas aqui.",
-      409,
-      "category_from_erp"
-    );
-  }
-  const comProdutos = await q.one(
-    "SELECT COUNT(*) AS n FROM products WHERE category = ?",
-    [id]
-  );
-  if (Number(comProdutos?.n ?? 0) > 0) {
-    fail(
-      `Existem ${comProdutos.n} produto(s) nesta categoria. Mova-os antes de apag\xE1-la.`,
-      409,
-      "category_has_products"
-    );
-  }
-  await q.run("UPDATE categories SET group_id = NULL WHERE group_id = ?", [id]);
-  await q.run("DELETE FROM categories WHERE id = ?", [id]);
+  const r = await apagarCategoria(id);
+  if (r.erro !== "") fail(r.erro, r.codigo === "not_found" ? 404 : 409, r.codigo);
   jsonOk(res, { ok: true });
 }));
 adminRoutes.delete("/categories/:id/subcategories/:sub", h(async (req, res) => {
@@ -6250,12 +6524,28 @@ adminRoutes.delete("/categories/:id/subcategories/:sub", h(async (req, res) => {
   if (r.erro !== "") fail(r.erro, r.codigo === "not_found" ? 404 : 409, r.codigo);
   jsonOk(res, { ok: true, name: r.apagou });
 }));
+adminRoutes.patch("/categories/:id/subcategories/:sub", h(async (req, res) => {
+  await requireAdmin(req);
+  const r = await renomearSubcategoria(
+    String(req.params.id ?? ""),
+    String(req.params.sub ?? ""),
+    body(req).name
+  );
+  if (r.erro !== "") fail(r.erro, r.codigo === "not_found" ? 404 : 422, r.codigo);
+  jsonOk(res, { ok: true, name: r.nome });
+}));
 adminRoutes.patch("/categories/:id", h(async (req, res) => {
   await requireAdmin(req);
   const id = String(req.params.id ?? "");
   const b = body(req);
   const campos = [];
   const valores = [];
+  let renomeou = false;
+  if (b.name !== void 0) {
+    const r = await renomearCategoria(id, b.name);
+    if (r.erro !== "") fail(r.erro, r.codigo === "not_found" ? 404 : 422, r.codigo);
+    renomeou = true;
+  }
   if (typeof b.image === "string") {
     campos.push("image = ?");
     valores.push(b.image.slice(0, 500));
@@ -6300,12 +6590,14 @@ adminRoutes.patch("/categories/:id", h(async (req, res) => {
     campos.push("group_id = ?");
     valores.push(grupo === "" ? null : grupo);
   }
-  if (campos.length === 0) fail("Nada a alterar.", 422, "no_fields");
-  const mudou = await q.run(
-    `UPDATE categories SET ${campos.join(", ")} WHERE id = ?`,
-    [...valores, id]
-  );
-  if (mudou === 0) fail("Categoria n\xE3o encontrada.", 404, "not_found");
+  if (campos.length === 0 && !renomeou) fail("Nada a alterar.", 422, "no_fields");
+  if (campos.length > 0) {
+    const mudou = await q.run(
+      `UPDATE categories SET ${campos.join(", ")} WHERE id = ?`,
+      [...valores, id]
+    );
+    if (mudou === 0 && !renomeou) fail("Categoria n\xE3o encontrada.", 404, "not_found");
+  }
   const linhas = await q.all("SELECT * FROM categories ORDER BY position ASC, name ASC");
   jsonOk(res, {
     categories: linhas.map((c) => ({
@@ -6394,6 +6686,10 @@ adminRoutes.delete("/coupons/:id", h(async (req, res) => {
   await requireAdmin(req);
   await q.run("DELETE FROM coupons WHERE id = ?", [req.params.id]);
   jsonOk(res, { ok: true });
+}));
+adminRoutes.put("/banners", h(async (req, res) => {
+  await requireAdmin(req);
+  jsonOk(res, { banners: await salvarBanners(body(req)) });
 }));
 var CONFIGURAVEIS = {
   settings: DEFAULT_SETTINGS,
@@ -6858,16 +7154,16 @@ init_db();
 var PROVEDOR = "mercadopago";
 async function credenciais(exec = q) {
   const f = await integrationSecrets(PROVEDOR, exec);
-  const texto = /* @__PURE__ */ __name((k) => {
+  const texto2 = /* @__PURE__ */ __name((k) => {
     const v = f[k];
     return v === null || v === void 0 || typeof v === "object" ? "" : String(v).trim();
   }, "texto");
-  const accessToken = texto("accessToken");
+  const accessToken = texto2("accessToken");
   if (accessToken === "") return null;
   return {
-    publicKey: texto("publicKey"),
+    publicKey: texto2("publicKey"),
     accessToken,
-    webhookSecret: texto("webhookSecret")
+    webhookSecret: texto2("webhookSecret")
   };
 }
 __name(credenciais, "credenciais");
@@ -7200,6 +7496,9 @@ publicRoutes.get("/catalog", h(async (req, res) => {
      */
     groups: await carregarGrupos({ apenasAtivos: true }),
     categories: parents.map((c) => ({ id: c.id, name: c.name, description: c.description })),
+    // Carrossel do topo, cartões laterais e faixa promocional — editados em
+    // Painel → Banners. Só o que está ligado.
+    banners: bannersDaVitrine(await getBanners()),
     /*
      * O menu sai de `montarMenu`, que é o mesmo código que o painel usa.
      *
@@ -7280,10 +7579,10 @@ publicRoutes.post("/orders", h(async (req, res) => {
   if (!settings.payments?.[payment]) {
     fail("Esta forma de pagamento n\xE3o est\xE1 dispon\xEDvel.", 422, "payment_disabled");
   }
-  const endereco = b.address !== null && typeof b.address === "object" && !Array.isArray(b.address) ? b.address : {};
-  const cep = bodyStr(endereco, "cep", "", 12);
+  const endereco2 = b.address !== null && typeof b.address === "object" && !Array.isArray(b.address) ? b.address : {};
+  const cep = bodyStr(endereco2, "cep", "", 12);
   if (normalizeCep(cep) === "") fail("Informe um CEP v\xE1lido com 8 d\xEDgitos.", 422, "invalid_cep");
-  const ufDigitada = bodyStr(endereco, "state", "", 2).toUpperCase();
+  const ufDigitada = bodyStr(endereco2, "state", "", 2).toUpperCase();
   const ufDoCep = ufFromCep(cep);
   const uf = ufDoCep !== "" ? ufDoCep : ufDigitada || "SP";
   if (ufDoCep !== "" && ufDigitada !== "" && ufDigitada !== ufDoCep) {
@@ -7291,7 +7590,7 @@ publicRoutes.post("/orders", h(async (req, res) => {
       `[queops] UF corrigida pelo CEP no pedido: ${cep} \xE9 ${ufDoCep}, veio ${ufDigitada}`
     );
   }
-  if (bodyStr(endereco, "street") === "" || bodyStr(endereco, "number") === "" || bodyStr(endereco, "city") === "") {
+  if (bodyStr(endereco2, "street") === "" || bodyStr(endereco2, "number") === "" || bodyStr(endereco2, "city") === "") {
     fail("Preencha rua, n\xFAmero e cidade.", 422, "invalid_address");
   }
   if (!await habilitado()) {
@@ -7400,11 +7699,11 @@ publicRoutes.post("/orders", h(async (req, res) => {
           payment,
           "site",
           cep,
-          bodyStr(endereco, "street", "", 160),
-          bodyStr(endereco, "number", "", 20),
-          bodyStr(endereco, "complement", "", 120),
-          bodyStr(endereco, "neighborhood", "", 120),
-          bodyStr(endereco, "city", "", 120),
+          bodyStr(endereco2, "street", "", 160),
+          bodyStr(endereco2, "number", "", 20),
+          bodyStr(endereco2, "complement", "", 120),
+          bodyStr(endereco2, "neighborhood", "", 120),
+          bodyStr(endereco2, "city", "", 120),
           uf,
           dateSP(diasAteEntrega(quote2.productionDays)),
           // Por onde a encomenda vai: sem isto, a lojista tem o valor do frete
@@ -7492,11 +7791,11 @@ publicRoutes.post("/orders", h(async (req, res) => {
             customerId,
             "Principal",
             cep,
-            bodyStr(endereco, "street", "", 160),
-            bodyStr(endereco, "number", "", 20),
-            bodyStr(endereco, "complement", "", 120),
-            bodyStr(endereco, "neighborhood", "", 120),
-            bodyStr(endereco, "city", "", 120),
+            bodyStr(endereco2, "street", "", 160),
+            bodyStr(endereco2, "number", "", 20),
+            bodyStr(endereco2, "complement", "", 120),
+            bodyStr(endereco2, "neighborhood", "", 120),
+            bodyStr(endereco2, "city", "", 120),
             uf
           ]
         );
@@ -7953,9 +8252,9 @@ v1Routes.get("/categories/:code", h(async (req, res) => {
 v1Routes.put("/categories/:code/link", h(async (req, res) => {
   await requireApiKey(req);
   const b = body(req);
-  const categoria = b.category === null ? null : bodyStr(b, "category", "", 100);
+  const categoria2 = b.category === null ? null : bodyStr(b, "category", "", 100);
   const sub = b.subcategory === null || b.subcategory === void 0 ? null : bodyStr(b, "subcategory", "", 100);
-  const { erro, liberados } = await amarrarCategoria(String(req.params.code ?? ""), categoria, sub);
+  const { erro, liberados } = await amarrarCategoria(String(req.params.code ?? ""), categoria2, sub);
   if (erro !== "") fail(erro, 422, "invalid_link");
   jsonOk(res, { ok: true, released: liberados });
 }));
