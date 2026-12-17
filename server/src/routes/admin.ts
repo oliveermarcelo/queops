@@ -16,7 +16,7 @@ import { encryptPayload } from '../crypto.ts';
 import { placeholders, q, type Row } from '../db.ts';
 import { fail } from '../errors.ts';
 import {
-  amarrarCategoria, criarDestinoDoCodigo, desfazerDestinoDoCodigo,
+  amarrarCategoria, apagarSubcategoria, criarDestinoDoCodigo, desfazerDestinoDoCodigo,
   detalheDeProdutosSemCategoria, erpCategoriaParaApi, espelharArvoreDoErp,
   produtosSemCategoria, reaplicarCodigo, registrarCodigoOrfao,
 } from '../erp-categorias.ts';
@@ -148,6 +148,10 @@ adminRoutes.get('/state', h(async (req, res) => {
         manual: Boolean(c.manual),
         groupId: c.group_id === null || c.group_id === undefined ? null : String(c.group_id),
         featured: Boolean(c.featured),
+        // As subcategorias de CADA categoria, inclusive das que estão dentro de
+        // uma categoria geral: o `menu` agrupa, e a tela que apaga subcategoria
+        // vazia precisa enxergar todas.
+        subcategories: subs.get(String(c.id)) ?? [],
       })),
     // O painel vê tudo: inativo e sem categoria também — é ele quem resolve.
     products: await fetchProducts({ onlyActive: false }),
@@ -967,6 +971,21 @@ adminRoutes.delete('/categories/:id', h(async (req, res) => {
  * Campo ausente não é mexido. Isso permite à tela salvar só o que mudou, e
  * impede que uma tela antiga, que não conhece um campo novo, o apague ao gravar.
  */
+/**
+ * DELETE /api/admin/categories/:id/subcategories/:sub — apaga subcategoria vazia.
+ *
+ * As recusas (com produto, com código do ERP amarrado) voltam como 409 com a
+ * explicação, que a tela mostra como está.
+ */
+adminRoutes.delete('/categories/:id/subcategories/:sub', h(async (req, res) => {
+  await requireAdmin(req);
+  const r = await apagarSubcategoria(
+    String(req.params.id ?? ''), String(req.params.sub ?? ''),
+  );
+  if (r.erro !== '') fail(r.erro, r.codigo === 'not_found' ? 404 : 409, r.codigo);
+  jsonOk(res, { ok: true, name: r.apagou });
+}));
+
 adminRoutes.patch('/categories/:id', h(async (req, res) => {
   await requireAdmin(req);
   const id = String(req.params.id ?? '');

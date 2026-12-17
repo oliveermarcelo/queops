@@ -57,6 +57,8 @@ interface AdminContextValue {
   ) => Promise<void>;
   createCategory: (name: string) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
+  /** Apaga uma subcategoria vazia; o servidor recusa se houver algo dentro. */
+  deleteSubcategory: (category: string, sub: string) => Promise<void>;
   deleteOrder: (id: string) => Promise<void>;
   upsertCoupon: (c: Coupon) => Promise<void>;
   deleteCoupon: (id: string) => Promise<void>;
@@ -318,6 +320,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
        */
       createCategory: (name) => mutate((s) => s, () => store.createCategory(name).then(() => undefined)),
       deleteCategory: (id) => mutate((s) => s, () => store.deleteCategory(id)),
+      deleteSubcategory: (category, sub) =>
+        mutate((s) => s, () => store.deleteSubcategory(category, sub)),
 
       setOrderStatus: (id, status, cancelReason = '') =>
         mutate(

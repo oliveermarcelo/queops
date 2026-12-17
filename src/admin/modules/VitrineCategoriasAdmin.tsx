@@ -30,13 +30,92 @@ type CategoriaCrua = NonNullable<ReturnType<typeof useAdmin>['state']['allCatego
 /** 2 MB: o servidor aceita até 3, e a folga evita recusa por poucos bytes. */
 const TAMANHO_MAXIMO = 2 * 1024 * 1024;
 
-function LinhaDaCategoria({ categoria, grupos, membros, onApagar }: {
+/** Uma subcategoria, com o que decide se ela pode ser apagada. */
+interface SubcategoriaNaTela {
+  id: string;
+  name: string;
+  /** Produtos dentro dela, contando os que estão fora da vitrine. */
+  produtos: number;
+  /** Códigos do ERP amarrados nela. */
+  codigos: string[];
+}
+
+/**
+ * As subcategorias de uma categoria, com a opção de apagar as vazias.
+ *
+ * Esta tela nem listava subcategoria: quando o ERP excluía uma categoria dele
+ * e os produtos saíam, a subcategoria ficava no menu da loja para sempre,
+ * levando a uma lista vazia, e só saía mexendo no banco.
+ *
+ * A lixeira só aparece na que pode mesmo ser apagada — vazia e sem código do
+ * ERP amarrado. Nas outras, o texto diz o que falta; um botão que sempre
+ * responde "não pode" ensina a pessoa a não clicar nele.
+ */
+function SubcategoriasDaCategoria({ subs, onApagar }: {
+  subs: SubcategoriaNaTela[];
+  onApagar: (s: SubcategoriaNaTela) => void;
+}) {
+  if (subs.length === 0) return null;
+  return (
+    <div className="pt-1">
+      <p className="text-[11px] font-semibold text-gray-500 mb-1.5">
+        Subcategorias ({subs.length})
+      </p>
+      <ul className="flex flex-wrap gap-1.5">
+        {subs.map((s) => {
+          const vazia = s.produtos === 0;
+          const podeApagar = vazia && s.codigos.length === 0;
+          return (
+            <li
+              key={s.id}
+              data-sub={s.id}
+              className={`inline-flex items-center gap-1.5 text-xs rounded-full py-1 border ${
+                podeApagar ? 'pl-2.5 pr-1' : 'px-2.5'
+              } ${
+                vazia
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-gray-50 border-gray-200 text-gray-700'
+              }`}
+            >
+              <span className="font-semibold">{s.name}</span>
+              <span className={vazia ? 'text-amber-700' : 'text-gray-400'}>
+                {vazia ? 'vazia' : `${s.produtos}`}
+                {vazia && s.codigos.length > 0 && ` · ERP ${s.codigos.join(', ')}`}
+              </span>
+              {podeApagar && (
+                <button
+                  type="button"
+                  onClick={() => onApagar(s)}
+                  title={`Apagar a subcategoria vazia "${s.name}"`}
+                  aria-label={`Apagar a subcategoria vazia ${s.name}`}
+                  className="p-1 rounded-full text-amber-700 hover:text-brand-red hover:bg-amber-100"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {subs.some((s) => s.produtos === 0 && s.codigos.length > 0) && (
+        <p className="text-[11px] text-gray-400 mt-1.5">
+          Subcategoria vazia com código do ERP amarrado: desamarre o código em{' '}
+          <b>Categorias do ERP</b> para poder apagá-la.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LinhaDaCategoria({ categoria, grupos, membros, subs, onApagar, onApagarSub }: {
   categoria: CategoriaCrua;
   /** Categorias que podem receber outras dentro. */
   grupos: CategoriaCrua[];
   /** Quantas categorias estão dentro desta. */
   membros: number;
+  subs: SubcategoriaNaTela[];
   onApagar: (c: CategoriaCrua) => void;
+  onApagarSub: (c: CategoriaCrua, s: SubcategoriaNaTela) => void;
   key?: React.Key;
 }) {
   const { updateCategoryShowcase } = useAdmin();
@@ -85,12 +164,18 @@ function LinhaDaCategoria({ categoria, grupos, membros, onApagar }: {
   const temFoto = (categoria.image ?? '') !== '';
 
   return (
-    <div className="flex gap-4 p-4 bg-white rounded-2xl border border-gray-100 items-start">
-      <GripVertical size={16} className="text-gray-300 mt-8 flex-shrink-0" aria-hidden="true" />
+    /*
+      No celular o cartão EMPILHA: foto em cima, campos embaixo, na largura
+      toda. Lado a lado, em 390 px, sobrava tão pouco para os campos que o
+      nome da categoria aparecia cortado em uma letra e o seletor saía do
+      cartão.
+    */
+    <div className="flex flex-wrap sm:flex-nowrap gap-3 sm:gap-4 p-4 bg-white rounded-2xl border border-gray-100 items-start">
+      <GripVertical size={16} className="hidden sm:block text-gray-300 mt-8 flex-shrink-0" aria-hidden="true" />
 
       {/* Foto */}
       <div className="flex-shrink-0">
-        <div className="w-28 h-28 rounded-xl bg-gray-50 border border-gray-150 overflow-hidden flex items-center justify-center relative">
+        <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-gray-50 border border-gray-150 overflow-hidden flex items-center justify-center relative">
           {enviando ? (
             <Loader2 size={20} className="animate-spin text-gray-400" />
           ) : temFoto ? (
@@ -137,8 +222,8 @@ function LinhaDaCategoria({ categoria, grupos, membros, onApagar }: {
       </div>
 
       {/* Nome, frase e destaque */}
-      <div className="flex-1 min-w-0 space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
+      <div className="w-full sm:w-auto sm:flex-1 min-w-0 space-y-2.5">
+        <div className="flex items-center justify-between gap-x-3 gap-y-1.5 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
             <p className="font-bold text-gray-800 truncate">{categoria.name}</p>
             {categoria.manual && (
@@ -202,7 +287,7 @@ function LinhaDaCategoria({ categoria, grupos, membros, onApagar }: {
             <select
               value={categoria.groupId ?? ''}
               onChange={(e) => gravar({ groupId: e.target.value })}
-              className="text-xs border border-gray-200 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:ring-2 focus:ring-primary-blue/20 max-w-[220px]"
+              className="text-xs border border-gray-200 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:ring-2 focus:ring-primary-blue/20 max-w-[220px] min-w-0 flex-1"
             >
               <option value="">— nenhuma (fica no topo) —</option>
               {grupos
@@ -222,6 +307,8 @@ function LinhaDaCategoria({ categoria, grupos, membros, onApagar }: {
           {temFoto ? 'com foto' : 'sem foto — a home mostra um fundo liso'}
         </p>
 
+        <SubcategoriasDaCategoria subs={subs} onApagar={(s) => onApagarSub(categoria, s)} />
+
         {erro !== '' && <p className="text-xs text-brand-red">{erro}</p>}
       </div>
     </div>
@@ -229,12 +316,47 @@ function LinhaDaCategoria({ categoria, grupos, membros, onApagar }: {
 }
 
 export default function VitrineCategoriasAdmin() {
-  const { state, createCategory, deleteCategory } = useAdmin();
+  const { state, createCategory, deleteCategory, deleteSubcategory } = useAdmin();
   const [busca, setBusca] = useState('');
   const [novoNome, setNovoNome] = useState('');
   const [criando, setCriando] = useState(false);
   const [apagando, setApagando] = useState<CategoriaCrua | null>(null);
+  const [apagandoSub, setApagandoSub] = useState<
+    { categoria: CategoriaCrua; sub: SubcategoriaNaTela } | null
+  >(null);
   const [erro, setErro] = useState('');
+  const [feito, setFeito] = useState('');
+  const [erroSub, setErroSub] = useState('');
+
+  /*
+   * O que cada subcategoria tem dentro. Conta TODO produto, inclusive o que
+   * está fora da vitrine — é a mesma conta que o servidor faz para recusar.
+   * A tela só decide se mostra a lixeira; quem garante é o servidor.
+   */
+  const subsPorCategoria = useMemo(() => {
+    const produtos = new Map<string, number>();
+    for (const p of state.products) {
+      if (!p.subcategory) continue;
+      const chave = `${p.category}/${p.subcategory}`;
+      produtos.set(chave, (produtos.get(chave) ?? 0) + 1);
+    }
+    const codigos = new Map<string, string[]>();
+    for (const c of state.erpCategories ?? []) {
+      if (c.category === null || c.subcategory === null) continue;
+      const chave = `${c.category}/${c.subcategory}`;
+      codigos.set(chave, [...(codigos.get(chave) ?? []), c.code]);
+    }
+    const m = new Map<string, SubcategoriaNaTela[]>();
+    for (const c of state.allCategories ?? []) {
+      m.set(c.id, (c.subcategories ?? []).map((s) => ({
+        id: s.id,
+        name: s.name,
+        produtos: produtos.get(`${c.id}/${s.id}`) ?? 0,
+        codigos: codigos.get(`${c.id}/${s.id}`) ?? [],
+      })));
+    }
+    return m;
+  }, [state.products, state.erpCategories, state.allCategories]);
 
   /*
    * A lista CRUA, e não o `menu`.
@@ -267,7 +389,12 @@ export default function VitrineCategoriasAdmin() {
 
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    if (termo !== '') return todas.filter((c) => c.name.toLowerCase().includes(termo));
+    // A busca olha também as subcategorias: quem procura "Porta Retratos"
+    // para apagar não sabe (nem deveria precisar saber) em qual categoria está.
+    if (termo !== '') {
+      return todas.filter((c) => c.name.toLowerCase().includes(termo)
+        || (c.subcategories ?? []).some((s) => s.name.toLowerCase().includes(termo)));
+    }
     /*
      * Sem busca, a lista sai na ORDEM DA ÁRVORE: cada categoria geral seguida
      * das que estão dentro dela. Uma lista alfabética separaria "Pirâmides" das
@@ -371,10 +498,26 @@ export default function VitrineCategoriasAdmin() {
         <input
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar categoria"
+          placeholder="Buscar categoria ou subcategoria"
           className={`${inputCls} mt-4 max-w-sm`}
         />
       </Card>
+
+      {/*
+        O resultado de apagar subcategoria fica aqui, colado na lista, e não no
+        topo da página: a categoria pode estar três telas abaixo no celular, e
+        um aviso lá em cima passaria sem ser visto.
+      */}
+      {feito !== '' && (
+        <p id="subcategory-deleted" className="text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5 sticky top-2 z-10">
+          {feito}
+        </p>
+      )}
+      {erroSub !== '' && (
+        <p id="subcategory-error" className="text-xs font-medium text-red-900 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 sticky top-2 z-10">
+          {erroSub}
+        </p>
+      )}
 
       <div className="space-y-3">
         {visiveis.map((c) => (
@@ -383,7 +526,9 @@ export default function VitrineCategoriasAdmin() {
               categoria={c}
               grupos={grupos}
               membros={contagem.get(c.id) ?? 0}
+              subs={subsPorCategoria.get(c.id) ?? []}
               onApagar={setApagando}
+              onApagarSub={(categoria, s) => setApagandoSub({ categoria, sub: s })}
             />
           </div>
         ))}
@@ -393,6 +538,30 @@ export default function VitrineCategoriasAdmin() {
           </Card>
         )}
       </div>
+
+      {apagandoSub && (
+        <ConfirmDialog
+          title="Apagar subcategoria"
+          message={
+            `“${apagandoSub.sub.name}”, de “${apagandoSub.categoria.name}”, será apagada.\n\n`
+            + 'Ela está vazia: nenhum produto muda de lugar. Ela some do menu da loja, e o '
+            + 'endereço dela deixa de existir.'
+          }
+          confirmLabel="Apagar"
+          onCancel={() => setApagandoSub(null)}
+          onConfirm={() => {
+            const { categoria, sub: s } = apagandoSub;
+            setErroSub('');
+            setFeito('');
+            void deleteSubcategory(categoria.id, s.id)
+              .then(() => setFeito(`Subcategoria “${s.name}” apagada de “${categoria.name}”.`))
+              .catch((e: unknown) => {
+                setErroSub(e instanceof Error ? e.message : 'Não foi possível apagar a subcategoria.');
+              });
+            setApagandoSub(null);
+          }}
+        />
+      )}
 
       {apagando && (
         <ConfirmDialog

@@ -1057,3 +1057,83 @@ export async function desfazerDestinoDoCodigo(
   await exec.run('DELETE FROM categories WHERE id = ?', [categoria]);
   return { erro: '', apagou: String(cat.name), liberados: 0 };
 }
+
+/**
+ * Apaga uma subcategoria VAZIA da loja.
+ *
+ * Faltava: a tela de vitrine apagava categoria geral, o "desfazer" da tela de
+ * amarração apagava só o que tinha acabado de criar, e subcategoria que ficou
+ * sem uso — o ERP excluiu a categoria dele, os produtos saíram — continuava no
+ * menu da loja para sempre, levando a uma lista vazia.
+ *
+ * Só apaga o que é seguro, e recusa dizendo por quê:
+ *
+ *  - Com produto dentro, não. Conta TODO produto, inclusive o que está fora da
+ *    vitrine: ele continua apontando para a subcategoria, e reativado
+ *    apareceria numa prateleira que não existe mais.
+ *  - Com código do ERP amarrado, não. O próximo produto enviado com aquele
+ *    código cairia numa subcategoria inexistente e sumiria do menu sem aviso.
+ *    Desamarrar é um passo à parte, na tela Categorias do ERP, de propósito.
+ *  - Com grupo de variações dentro, não, pelo mesmo motivo dos produtos.
+ *
+ * Não mexe em produto nem em amarração: quando chega aqui, não há nenhum.
+ */
+export async function apagarSubcategoria(
+  categoria: string,
+  sub: string,
+  exec: Q = q,
+): Promise<{ erro: string; codigo: string; apagou: string }> {
+  const linha = await exec.one(
+    'SELECT name FROM subcategories WHERE parent_id = ? AND id = ?', [categoria, sub],
+  );
+  if (linha === null) {
+    return { erro: 'Subcategoria não encontrada.', codigo: 'not_found', apagou: '' };
+  }
+
+  const produtos = await exec.one(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(active = 0), 0) AS fora
+       FROM products WHERE category = ? AND subcategory = ?`,
+    [categoria, sub],
+  );
+  const total = Number(produtos?.n ?? 0);
+  if (total > 0) {
+    const fora = Number(produtos?.fora ?? 0);
+    return {
+      erro: `Há ${total} produto(s) nesta subcategoria`
+        + (fora > 0 ? ` (${fora} fora da vitrine)` : '')
+        + '. Mova-os para outra antes de apagá-la.',
+      codigo: 'subcategory_has_products',
+      apagou: '',
+    };
+  }
+
+  const grupos = Number((await exec.one(
+    'SELECT COUNT(*) AS n FROM product_groups WHERE category = ? AND subcategory = ?',
+    [categoria, sub],
+  ))?.n ?? 0);
+  if (grupos > 0) {
+    return {
+      erro: `Há ${grupos} grupo(s) de variações nesta subcategoria. `
+        + 'Mude a categoria deles em Variações antes de apagá-la.',
+      codigo: 'subcategory_has_groups',
+      apagou: '',
+    };
+  }
+
+  const codigos = await exec.all(
+    'SELECT code FROM erp_categories WHERE category_id = ? AND subcategory_id = ? ORDER BY code',
+    [categoria, sub],
+  );
+  if (codigos.length > 0) {
+    return {
+      erro: `O(s) código(s) do ERP ${codigos.map((c) => String(c.code)).join(', ')} `
+        + 'ainda apontam para esta subcategoria. Desamarre-os em Categorias do ERP antes de apagá-la.',
+      codigo: 'subcategory_linked_to_erp',
+      apagou: '',
+    };
+  }
+
+  await exec.run('DELETE FROM subcategories WHERE parent_id = ? AND id = ?', [categoria, sub]);
+  return { erro: '', codigo: '', apagou: String(linha.name) };
+}
+

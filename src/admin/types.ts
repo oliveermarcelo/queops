@@ -424,6 +424,8 @@ export interface AdminState {
     manual: boolean;
     groupId: string | null;
     featured: boolean;
+    /** Ausente em servidor de versão anterior. */
+    subcategories?: { id: string; name: string }[];
   }[];
   /**
    * Ids de produtos presos em algum pedido que ainda vale.

@@ -398,6 +398,16 @@ export function deleteCategory(id: string): Promise<void> {
   return api.del(`/admin/categories/${encodeURIComponent(id)}`);
 }
 
+/**
+ * Apaga uma subcategoria VAZIA. O servidor recusa (409, com a explicação) se
+ * ela tiver produto, grupo de variações ou código do ERP amarrado.
+ */
+export function deleteSubcategory(category: string, sub: string): Promise<void> {
+  return api.del(
+    `/admin/categories/${encodeURIComponent(category)}/subcategories/${encodeURIComponent(sub)}`,
+  );
+}
+
 /** Trocar a própria senha exige a atual — a sessão aberta não basta. */
 export function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
   return api.put('/admin/me/password', { currentPassword, newPassword });
