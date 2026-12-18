@@ -178,7 +178,9 @@ function grupoComoProduto(g: GrupoDoServidor, porId: Map<string, Product>): Prod
     weightLabel: menor.weightLabel,
     productionDays: menor.productionDays,
     sku: '',
-    searchTerms: variacoes.map((p) => `${p.sku} ${p.id}`).join(' '),
+    // SKU, código e NOME de cada variação: a busca precisa achar o grupo por
+    // qualquer peça que esteja dentro dele.
+    searchTerms: variacoes.map((p) => `${p.sku} ${p.id} ${p.name}`).join(' '),
     group: { id: g.id, code: g.code, axes: g.axes, variants: g.variants },
   };
 }

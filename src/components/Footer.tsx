@@ -10,15 +10,18 @@ import {
 } from 'lucide-react';
 import logoWhite from '../assets/logo-white.svg';
 import { LOJA } from '../config';
+import { useCatalog } from '../catalog/CatalogContext';
 import { LEGAL_DOCS, LegalDoc } from '../legal';
 
 interface FooterProps {
+  onSelectCategory: (categoryId: string) => void;
   onOpenStory: () => void;
   onOpenCertifications: () => void;
   onOpenLegal: (doc: LegalDoc) => void;
 }
 
-export default function Footer({ onOpenStory, onOpenCertifications, onOpenLegal }: FooterProps) {
+export default function Footer({ onSelectCategory, onOpenStory, onOpenCertifications, onOpenLegal }: FooterProps) {
+  const { menu } = useCatalog();
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
@@ -110,9 +113,26 @@ export default function Footer({ onOpenStory, onOpenCertifications, onOpenLegal 
           {/* Categorias */}
           <div className="lg:col-span-2">
             <h4 className="font-bold text-sm mb-4">Categorias</h4>
-            <ul className="space-y-2.5 text-sm text-white/60">
-              {['Pirâmides', 'Cristais', 'Incensos', 'Acessórios', 'Decoração'].map((c) => (
-                <li key={c}><a href="#" className="hover:text-brand-gold transition-colors">{c}</a></li>
+            {/*
+              As categorias vêm do menu da loja, na mesma ordem. Antes eram
+              cinco nomes escritos à mão, com link para lugar nenhum — e
+              "Incensos" e "Decoração" nem existem com esse nome no catálogo.
+
+              Uma coluna só: o bloco é estreito, e nomes como "Radiestesia e
+              Instrumentos" quebrariam em três linhas se fossem duas.
+            */}
+            <ul id="footer-categories" className="space-y-2.5 text-sm text-white/60">
+              {/* "Destaques" e "Novidades" são vitrines, não categorias. */}
+              {menu.filter((c) => c.featured !== true).map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectCategory(c.id)}
+                    className="text-left hover:text-brand-gold transition-colors"
+                  >
+                    {c.name}
+                  </button>
+                </li>
               ))}
             </ul>
           </div>

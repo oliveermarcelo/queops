@@ -201,6 +201,8 @@ export interface HeroSlide {
   link: BannerLink;
   /** Véu verde sobre a foto, para o texto branco ter leitura. */
   veil: boolean;
+  /** Intensidade do véu, de 0 a 100 (%). Ausente = 100, o véu cheio. */
+  veilStrength?: number;
   active: boolean;
 }
 

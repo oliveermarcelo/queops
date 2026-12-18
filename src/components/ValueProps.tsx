@@ -17,22 +17,22 @@ const ITEMS = [
   {
     icon: Factory,
     title: 'Somos Fabricantes',
-    description: 'Pirâmides de cobre desde 1996 e cristais lapidados desde 2019, com técnica própria.',
+    description: 'Pirâmides de cobre desde 1996 e de cristais lapidadas desde 2019, criadas com conhecimento e técnica própria.',
   },
   {
     icon: Ruler,
     title: 'Medidas Exatas',
-    description: 'Cada pirâmide segue a proporção exata da Grande Pirâmide de Quéops.',
+    description: 'Cada peça única é feita à mão seguindo a proporção fiel da Pirâmide de Quéops.',
   },
   {
     icon: ShieldCheck,
     title: 'Certificado de Garantia',
-    description: 'Asseguramos a qualidade e a garantia das nossas pirâmides.',
+    description: 'Maior tranquilidade para você: asseguramos a procedência, o acabamento e a qualidade de cada peça.',
   },
   {
     icon: Globe2,
-    title: 'Enviamos para todo o mundo',
-    description: 'Envio nacional e internacional, garantindo que as nossas peças cheguem a todos que precisam.',
+    title: 'Envio Mundial',
+    description: 'Entregamos no Brasil e no exterior com todo cuidado para que nossas peças cheguem seguras até você.',
   },
 ];
 

@@ -14,7 +14,8 @@ import { fotosAusentes, uploadImagem } from '../store';
 import { brl, Card, Btn, ConfirmDialog, Field, inputCls } from '../ui';
 import { safeImageSrc } from '../../utils/safeUrl';
 import {
-  camposEditados, PainelDeTravas, rotuloDoCampo, SeloDeTravas, TravasNoEditor,
+  CadeadoDoCampo, CAMPOS_SENSIVEIS, camposEditados, PainelDeTravas, rotuloDoCampo, SeloDeTravas,
+  TravasNoEditor,
 } from './TravasDoErp';
 
 const blank = (): Product => ({
@@ -58,7 +59,7 @@ export default function ProductsAdmin({
 }: ProductsAdminProps) {
   const {
     state, upsertProduct, deleteProduct, moverProdutosParaCategoria,
-    liberarTravasDoProduto, liberarTravasEmMassa,
+    liberarTravasDoProduto, liberarTravasEmMassa, travarCamposEmMassa,
   } = useAdmin();
   const [confirming, setConfirming] = useState<Product | null>(null);
   const [apagando, setApagando] = useState<Product | null>(null);
@@ -508,6 +509,7 @@ export default function ProductsAdmin({
           onCancel={() => setEditing(null)}
           onSave={save}
           onLiberarTravas={(campos) => liberarTravasDoProduto(editing.id, campos)}
+          onTravarCampo={async (campo) => { await travarCamposEmMassa([editing.id], [campo]); }}
         />
       )}
 
@@ -516,6 +518,7 @@ export default function ProductsAdmin({
           products={state.products}
           marcados={marcados}
           onLiberar={liberarTravasEmMassa}
+          onTravar={travarCamposEmMassa}
           onVer={(campo) => { setFiltroTrava(campo); setAviso(''); setVendoTravas(false); }}
           onFechar={() => setVendoTravas(false)}
         />
@@ -680,10 +683,12 @@ function BarraDeCategoria({ quantos, menu, onLimpar, onMover }: {
   );
 }
 
-function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
+function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas, onTravarCampo }: {
   initial: Product; menu: MenuCategory[]; onCancel: () => void; onSave: (p: Product) => void;
   /** Solta travas do produto (`null` = todas) e devolve as que restaram. */
   onLiberarTravas: (campos: string[] | null) => Promise<string[]>;
+  /** Trava um campo à mão, sem editar o valor. */
+  onTravarCampo: (campo: string) => Promise<void>;
 }) {
   const [p, setP] = useState<Product>(initial);
   const set = (patch: Partial<Product>) => setP((cur) => ({ ...cur, ...patch }));
@@ -694,6 +699,44 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
    * desfeita por "Cancelar" só na aparência.
    */
   const [travas, setTravas] = useState<string[]>(initial.lockedFields ?? []);
+  const [erroDeTrava, setErroDeTrava] = useState('');
+
+  const travarCampo = async (campo: string) => {
+    await onTravarCampo(campo);
+    setTravas((t) => (t.includes(campo) ? t : [...t, campo]));
+  };
+
+  /** O cadeado ao lado do campo. Produto novo ainda não tem o que travar. */
+  const cadeado = (campo: string): React.ReactNode => (
+    initial.id === '' ? undefined : (
+      <CadeadoDoCampo
+        campo={campo}
+        travas={travas}
+        onMudar={async (c, travar) => {
+          setErroDeTrava('');
+          try {
+            if (travar) await travarCampo(c);
+            else setTravas(await onLiberarTravas([c]));
+          } catch (e) {
+            setErroDeTrava(e instanceof Error ? e.message : 'Não foi possível mudar a trava. Tente de novo.');
+          }
+        }}
+      />
+    )
+  );
+
+  /*
+   * Estoque, preço, peso e "na vitrine" costumam vir do ERP. Salvar uma
+   * alteração neles trava o campo — e estoque travado sem querer é loja
+   * vendendo sem saldo. Antes de gravar, o painel diz o que vai travar e
+   * pergunta. Campo que já estava travado não pergunta de novo.
+   */
+  const [vaiTravar, setVaiTravar] = useState<string[] | null>(null);
+  const sensiveisEditados = (): string[] => (
+    initial.id === ''
+      ? []
+      : camposEditados(initial, p).filter((c) => CAMPOS_SENSIVEIS.includes(c) && !travas.includes(c))
+  );
 
   /*
    * Quantas fotos ainda estão subindo.
@@ -726,6 +769,8 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
             // Cinto e suspensório: o botão já está desabilitado, mas Enter num
             // campo de texto também envia o formulário.
             if (enviandoFotos > 0) return;
+            const novos = sensiveisEditados();
+            if (novos.length > 0) { setVaiTravar(novos); return; }
             onSave(p);
           }}
           className="p-6 space-y-4"
@@ -734,10 +779,12 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
             <TravasNoEditor
               campos={travas}
               onLiberar={async (campos) => { setTravas(await onLiberarTravas(campos)); }}
+              onTravar={travarCampo}
             />
           )}
+          {erroDeTrava !== '' && <p className="text-xs text-brand-red font-medium">{erroDeTrava}</p>}
 
-          <Field label="Nome">
+          <Field label="Nome" extra={cadeado('name')}>
             <input required value={p.name} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
           </Field>
 
@@ -751,7 +798,7 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
             realmente são — entradas de vitrine, marcadas com `featured`.
           */}
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Categoria">
+            <Field label="Categoria" extra={cadeado('category')}>
               <select
                 value={p.category}
                 onChange={(e) => {
@@ -773,7 +820,7 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
                 ))}
               </select>
             </Field>
-            <Field label="Subcategoria">
+            <Field label="Subcategoria" extra={cadeado('subcategory')}>
               <select
                 value={p.subcategory ?? ''}
                 onChange={(e) => set({ subcategory: e.target.value || undefined })}
@@ -803,21 +850,21 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
           )}
 
           <div className="grid grid-cols-2 gap-4">
-            <Field label="SKU">
+            <Field label="SKU" extra={cadeado('sku')}>
               <input value={p.sku} onChange={(e) => set({ sku: e.target.value })} className={inputCls} />
             </Field>
-            <Field label="Tag (aparece como selo na vitrine)">
+            <Field label="Tag (aparece como selo na vitrine)" extra={cadeado('tag')}>
               <input value={p.tag ?? ''} placeholder="DESTAQUE, NOVIDADE, OFERTA"
                 onChange={(e) => set({ tag: e.target.value || undefined })} className={inputCls} />
             </Field>
           </div>
 
           <div className="grid grid-cols-3 gap-4">
-            <Field label="Preço (R$)">
+            <Field label="Preço (R$)" extra={cadeado('price')}>
               <input type="number" step="0.01" min="0" required value={p.price}
                 onChange={(e) => set({ price: parseFloat(e.target.value) || 0 })} className={inputCls} />
             </Field>
-            <Field label="Preço antigo">
+            <Field label="Preço antigo" extra={cadeado('oldPrice')}>
               <input type="number" step="0.01" min="0" value={p.oldPrice ?? ''}
                 onChange={(e) => set({ oldPrice: e.target.value ? parseFloat(e.target.value) : undefined })} className={inputCls} />
             </Field>
@@ -825,7 +872,7 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
               Estoque aceita fração porque o ERP manda o saldo assim. Arredondar
               aqui faria a loja e o ERP discordarem em silêncio.
             */}
-            <Field label="Estoque">
+            <Field label="Estoque" extra={cadeado('stock')}>
               <input type="number" step="0.001" min="0" value={p.stock ?? 0}
                 onChange={(e) => set({ stock: parseFloat(e.target.value) || 0 })} className={inputCls} />
             </Field>
@@ -845,11 +892,11 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
               cai num padrão de 500 g por item, o que é silencioso e caro. Por
               isso o aviso abaixo do campo, e não só no manual.
             */}
-            <Field label="Peso da peça (kg) — usado no frete">
+            <Field label="Peso da peça (kg) — usado no frete" extra={cadeado('weight')}>
               <input type="number" step="0.001" min="0" value={p.weight ?? 0}
                 onChange={(e) => set({ weight: parseFloat(e.target.value) || 0 })} className={inputCls} />
             </Field>
-            <Field label="Medida/formato (aparece na vitrine)">
+            <Field label="Medida/formato (aparece na vitrine)" extra={cadeado('weightLabel')}>
               <input value={p.weightLabel ?? ''} placeholder="Base 15cm · cobre"
                 onChange={(e) => set({ weightLabel: e.target.value })} className={inputCls} />
             </Field>
@@ -871,7 +918,7 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
             na vitrine porque "dias extras" sozinho não deixa claro que o
             cliente VÊ o número — e é isso que faz a pessoa preencher certo.
           */}
-          <Field label="Prazo de fabricação (dias úteis) — somado ao prazo do frete">
+          <Field label="Prazo de fabricação (dias úteis) — somado ao prazo do frete" extra={cadeado('productionDays')}>
             <input
               id="product-production-days"
               type="number" step="1" min="0" max="365" inputMode="numeric"
@@ -894,7 +941,7 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
             )}
           </p>
 
-          <Field label="Descrição curta (aparece na listagem)">
+          <Field label="Descrição curta (aparece na listagem)" extra={cadeado('description')}>
             <textarea value={p.description} onChange={(e) => set({ description: e.target.value })} rows={2} className={inputCls} />
           </Field>
 
@@ -903,7 +950,7 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
             que não havia como escrevê-lo pelo painel, então ele só entrava pelo
             ERP.
           */}
-          <Field label="Descrição completa (aparece na página do produto)">
+          <Field label="Descrição completa (aparece na página do produto)" extra={cadeado('longDescription')}>
             <textarea value={p.longDescription ?? ''} rows={5} className={inputCls}
               placeholder="Materiais, medidas, modo de uso, história da peça…"
               onChange={(e) => set({ longDescription: e.target.value || undefined })} />
@@ -933,6 +980,24 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas }: {
           </div>
         </form>
       </div>
+
+      {vaiTravar !== null && (
+        <ConfirmDialog
+          title="Este campo vai parar de seguir o ERP"
+          message={
+            `Você alterou ${vaiTravar.map((c) => `"${rotuloDoCampo(c)}"`).join(', ')}. `
+            + (vaiTravar.length === 1 ? 'Esse campo costuma vir do ERP.' : 'Esses campos costumam vir do ERP.')
+            + '\n\nAo salvar, o valor daqui passa a valer e o que o ERP enviar para '
+            + (vaiTravar.length === 1 ? 'ele' : 'eles') + ' neste produto é ignorado'
+            + (vaiTravar.includes('stock') ? ' — inclusive o saldo de estoque, que deixa de acompanhar as vendas e entradas do ERP' : '')
+            + '.\n\nDá para desfazer depois, no cadeado ao lado do campo.'
+          }
+          confirmLabel="Salvar e travar"
+          danger={false}
+          onCancel={() => setVaiTravar(null)}
+          onConfirm={() => { setVaiTravar(null); onSave(p); }}
+        />
+      )}
     </div>
   );
 }

@@ -17,7 +17,7 @@ import { test } from 'node:test';
 
 import type { Q, Row } from '../src/db.ts';
 import {
-  CAMPOS_TRAVAVEIS, destravarEmMassa, mesmoValor, travarCamposEditados,
+  CAMPOS_TRAVAVEIS, destravarEmMassa, mesmoValor, travarCamposEditados, travarEmMassa,
 } from '../src/erp-produtos.ts';
 
 /** Banco de mentira: guarda `locked_fields` por id e registra os UPDATEs. */
@@ -157,4 +157,53 @@ test('todo campo travável tem rótulo na tela do painel', () => {
   for (const campo of CAMPOS_TRAVAVEIS) {
     assert.match(tela, new RegExp(`campo: '${campo}'`), `falta o rótulo de "${campo}"`);
   }
+});
+
+/**
+ * Travar à mão: a lojista escolhe "o painel manda" sem editar o valor.
+ *
+ * O banco de mentira de cima esconde produto sem trava (é o que o SELECT de
+ * destravar faz). Aqui o produto sem trava é justamente o caso principal.
+ */
+function bancoInteiro(inicial: Record<string, string>) {
+  const travas = new Map(Object.entries(inicial));
+  let updates = 0;
+  const exec: Q = {
+    all: async (_sql: string, params: unknown[] = []) => params.map(String)
+      .filter((id) => travas.has(id))
+      .map((id) => ({ id, locked_fields: travas.get(id) }) as Row),
+    one: async () => null,
+    run: async (_sql: string, params: unknown[] = []) => {
+      const [valor, ...ids] = params.map(String);
+      for (const id of ids) travas.set(id, valor);
+      updates += 1;
+      return ids.length;
+    },
+  } as unknown as Q;
+  return { exec, travas, updates: () => updates };
+}
+
+test('travar à mão: soma a trava sem perder as que já existiam', async () => {
+  const { exec, travas } = bancoInteiro({ a: '', b: 'image', c: 'image,name' });
+  assert.equal(await travarEmMassa(['a', 'b', 'c'], ['name'], exec), 2, 'c já tinha, não conta');
+  assert.deepEqual(Object.fromEntries(travas), { a: 'name', b: 'image,name', c: 'image,name' });
+});
+
+test('travar à mão: só nos produtos pedidos, e nunca "todos"', async () => {
+  const { exec, travas, updates } = bancoInteiro({ a: '', b: '' });
+  assert.equal(await travarEmMassa(['a'], ['stock', 'price'], exec), 1);
+  assert.equal(travas.get('a'), 'price,stock');
+  assert.equal(travas.get('b'), '', 'quem não foi pedido fica solto');
+  assert.equal(await travarEmMassa([], ['stock'], exec), 0, 'lista vazia não trava ninguém');
+  assert.equal(await travarEmMassa(['b'], ['preco'], exec), 0, 'campo que não existe é ignorado');
+  assert.equal(await travarEmMassa(['inexistente'], ['stock'], exec), 0);
+  assert.equal(updates(), 1);
+});
+
+test('travar e soltar são o inverso um do outro', async () => {
+  const { exec, travas } = bancoInteiro({ a: 'image' });
+  await travarEmMassa(['a'], ['name'], exec);
+  assert.equal(travas.get('a'), 'image,name');
+  await destravarEmMassa(['a'], ['name'], exec);
+  assert.equal(travas.get('a'), 'image');
 });

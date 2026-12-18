@@ -631,6 +631,56 @@ export async function destravarCampos(
 }
 
 /**
+ * Trava campos À MÃO, sem editar o valor.
+ *
+ * Até aqui a única forma de travar era mudar o campo e salvar. Faltava o caso
+ * de quem quer o valor que já está lá e não quer que o ERP mexa — para travar,
+ * tinha que alterar o nome e voltar atrás. Agora a trava é uma escolha direta.
+ *
+ * `ids` é obrigatório de propósito: soltar tudo é seguro (o ERP volta a
+ * mandar), travar tudo não é — "travar o estoque do catálogo inteiro" num
+ * clique faria a loja vender sem saldo. Travar em massa é sempre nos produtos
+ * escolhidos.
+ *
+ * Devolve quantos produtos ganharam ao menos uma trava nova.
+ */
+export async function travarEmMassa(
+  ids: string[],
+  campos: string[],
+  exec: Q = q,
+): Promise<number> {
+  const novos = campos.filter((c) => c in CAMPOS);
+  if (ids.length === 0 || novos.length === 0) return 0;
+
+  const linhas = await exec.all(
+    `SELECT id, locked_fields FROM products WHERE id IN (${ids.map(() => '?').join(',')})`,
+    ids,
+  );
+  const porResultado = new Map<string, string[]>();
+  for (const linha of linhas) {
+    const antes = camposTravados(linha);
+    if (novos.every((c) => antes.includes(c))) continue;
+    const chave = serializarTravas([...antes, ...novos]);
+    const lista = porResultado.get(chave);
+    if (lista) lista.push(String(linha.id));
+    else porResultado.set(chave, [String(linha.id)]);
+  }
+
+  let mudados = 0;
+  for (const [travas, lista] of porResultado) {
+    for (let i = 0; i < lista.length; i += 500) {
+      const lote = lista.slice(i, i + 500);
+      await exec.run(
+        `UPDATE products SET locked_fields = ? WHERE id IN (${lote.map(() => '?').join(',')})`,
+        [travas, ...lote],
+      );
+      mudados += lote.length;
+    }
+  }
+  return mudados;
+}
+
+/**
  * Solta travas de VÁRIOS produtos de uma vez.
  *
  * `ids` nulo = o catálogo inteiro; `campos` nulo = todas as travas. Devolve

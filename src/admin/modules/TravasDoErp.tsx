@@ -18,7 +18,9 @@
  *
  *   - `SeloDeTravas`: na linha do produto, quantos campos estão travados;
  *   - `TravasNoEditor`: dentro do produto, quais são, com a volta por campo;
- *   - `PainelDeTravas`: o catálogo inteiro, por campo, com a volta em massa.
+ *   - `PainelDeTravas`: o catálogo inteiro, por campo, com a volta em massa;
+ *   - `CadeadoDoCampo`: ao lado de cada campo do cadastro, para travar ou
+ *     soltar por escolha, sem precisar editar o valor.
  *
  * Uma coisa as três telas repetem, porque é o engano natural: soltar a trava
  * NÃO traz o valor do ERP de volta na hora. O produto fica como está até o ERP
@@ -26,7 +28,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Lock, LockOpen, X, Eye } from 'lucide-react';
+import { Lock, LockOpen, X, Eye, ChevronDown } from 'lucide-react';
 import { Product } from '../../types';
 import { Btn, ConfirmDialog } from '../ui';
 
@@ -98,6 +100,58 @@ export function camposEditados(antes: Product, depois: Product): string[] {
     .filter((campo) => !igual(campo, valor(antes, campo), valor(depois, campo)));
 }
 
+/**
+ * Campos que normalmente vêm do ERP e custam caro quando ficam travados sem
+ * querer: estoque travado vende sem saldo, peso travado cota o frete errado.
+ * O painel pergunta antes de travar qualquer um deles.
+ */
+export const CAMPOS_SENSIVEIS: readonly string[] = ['stock', 'price', 'weight', 'active'];
+
+/**
+ * O cadeado ao lado de um campo do cadastro.
+ *
+ * Fechado (âmbar) = o painel manda, o ERP é ignorado naquele campo.
+ * Aberto (cinza) = o ERP manda.
+ *
+ * Só o ícone, sem texto: os campos de preço e estoque dividem a linha em três
+ * no celular, e não sobra largura para uma palavra. A legenda fica na caixa do
+ * alto do formulário. O alvo tem 32 px para o dedo acertar.
+ */
+export function CadeadoDoCampo({ campo, travas, onMudar }: {
+  campo: string;
+  travas: string[];
+  /** `travar` verdadeiro = o painel manda; falso = volta a seguir o ERP. */
+  onMudar: (campo: string, travar: boolean) => Promise<void>;
+}) {
+  const [rodando, setRodando] = useState(false);
+  const travado = travas.includes(campo);
+  const rotulo = rotuloDoCampo(campo);
+  const dica = travado
+    ? `"${rotulo}" está travado: o painel manda e o ERP é ignorado. Toque para voltar a seguir o ERP.`
+    : `"${rotulo}" segue o ERP. Toque para travar: o valor daqui passa a valer e o ERP é ignorado.`;
+  return (
+    <button
+      type="button"
+      data-lock-field={campo}
+      aria-pressed={travado}
+      aria-label={dica}
+      title={dica}
+      disabled={rodando}
+      onClick={() => {
+        setRodando(true);
+        void onMudar(campo, !travado).finally(() => setRodando(false));
+      }}
+      className={`inline-flex items-center justify-center w-8 h-8 -my-1.5 rounded-full border transition-colors disabled:opacity-50 ${
+        travado
+          ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+          : 'bg-white border-gray-200 text-gray-400 hover:text-gray-700 hover:border-gray-300'
+      }`}
+    >
+      {travado ? <Lock size={14} aria-hidden="true" /> : <LockOpen size={14} aria-hidden="true" />}
+    </button>
+  );
+}
+
 /** Selo na linha da lista: quantos campos do produto ignoram o ERP. */
 export function SeloDeTravas({ campos }: { campos: string[] | undefined }) {
   const lista = campos ?? [];
@@ -122,11 +176,14 @@ export function SeloDeTravas({ campos }: { campos: string[] | undefined }) {
  * devolve o campo ao ERP. Misturar as duas num botão só faria "liberar o nome"
  * depender de não ter esbarrado em mais nada no formulário.
  */
-export function TravasNoEditor({ campos, onLiberar }: {
+export function TravasNoEditor({ campos, onLiberar, onTravar }: {
   campos: string[];
   /** `null` = todas. Devolve as travas que restaram. */
   onLiberar: (campos: string[] | null) => Promise<void>;
+  /** Trava um campo à mão, sem editar o valor. */
+  onTravar: (campo: string) => Promise<void>;
 }) {
+  const [aberto, setAberto] = useState(false);
   const [rodando, setRodando] = useState(false);
   const [erro, setErro] = useState('');
   const [liberou, setLiberou] = useState(false);
@@ -144,16 +201,86 @@ export function TravasNoEditor({ campos, onLiberar }: {
     }
   };
 
-  if (campos.length === 0) {
-    if (!liberou) return null;
-    return (
-      <p
-        id="product-locks-released"
-        className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5 leading-relaxed"
+  const mudar = async (campo: string, travar: boolean) => {
+    setErro('');
+    setRodando(true);
+    try {
+      if (travar) await onTravar(campo);
+      else { await onLiberar([campo]); setLiberou(true); }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível mudar a trava. Tente de novo.');
+    } finally {
+      setRodando(false);
+    }
+  };
+
+  /*
+   * A lista campo a campo. Fica recolhida: são dezoito linhas, e na maior
+   * parte das vezes a pessoa abriu o produto para outra coisa. É também o
+   * único lugar para travar o que não tem campo próprio no formulário —
+   * foto de capa, destaque e "na vitrine".
+   */
+  const escolha = (
+    <div className="border-t border-black/5 pt-2">
+      <button
+        type="button"
+        id="product-locks-toggle"
+        aria-expanded={aberto}
+        onClick={() => setAberto((v) => !v)}
+        className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-gray-700 py-1.5"
       >
-        <b>Este produto voltou a seguir o ERP.</b> Os valores continuam como estão até o ERP
-        enviar o produto de novo.
-      </p>
+        Escolher campo por campo quem manda
+        <ChevronDown size={15} className={`transition-transform ${aberto ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      {aberto && (
+        <ul id="product-locks-list" className="mt-1.5 bg-white border border-gray-200 rounded-lg divide-y divide-gray-100">
+          {CAMPOS_DO_ERP.map(({ campo, rotulo }) => {
+            const travado = campos.includes(campo);
+            return (
+              <li key={campo} className="flex items-center justify-between gap-2 pl-3 pr-1.5 py-1.5">
+                <span className="text-xs text-gray-800 min-w-0">
+                  {rotulo}
+                  {CAMPOS_SENSIVEIS.includes(campo) && (
+                    <span className="text-[10px] text-gray-400"> · costuma vir do ERP</span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  data-lock-row={campo}
+                  aria-pressed={travado}
+                  disabled={rodando}
+                  onClick={() => void mudar(campo, !travado)}
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold rounded-full px-2.5 py-1.5 border flex-shrink-0 disabled:opacity-50 ${
+                    travado
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-gray-50 border-gray-200 text-gray-600'
+                  }`}
+                >
+                  {travado ? <Lock size={12} aria-hidden="true" /> : <LockOpen size={12} aria-hidden="true" />}
+                  {travado ? 'Painel manda' : 'ERP manda'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+
+  if (campos.length === 0) {
+    return (
+      <div id="product-locks-none" className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 space-y-2">
+        <p className="flex items-start gap-2 text-xs text-gray-700 leading-relaxed">
+          <LockOpen size={14} className="flex-shrink-0 mt-0.5 text-gray-400" aria-hidden="true" />
+          <span>
+            {liberou
+              ? <><b>Este produto voltou a seguir o ERP.</b> Os valores continuam como estão até o ERP enviar o produto de novo.</>
+              : <><b>Todos os campos seguem o ERP.</b> Para um campo passar a valer pelo painel, toque no cadeado ao lado dele.</>}
+          </span>
+        </p>
+        {escolha}
+        {erro !== '' && <p className="text-xs text-brand-red font-medium">{erro}</p>}
+      </div>
     );
   }
 
@@ -166,7 +293,7 @@ export function TravasNoEditor({ campos, onLiberar }: {
         <Lock size={14} className="flex-shrink-0 mt-0.5" aria-hidden="true" />
         <span>
           <b>{campos.length === 1 ? 'Um campo não segue' : `${campos.length} campos não seguem`} o ERP.</b>{' '}
-          Foram alterados aqui no painel, e o que o ERP enviar para eles é ignorado.
+          Neles vale o que está no painel, e o que o ERP enviar é ignorado.
         </span>
       </p>
 
@@ -201,6 +328,8 @@ export function TravasNoEditor({ campos, onLiberar }: {
         </span>
       </div>
 
+      {escolha}
+
       {erro !== '' && <p className="text-xs text-brand-red font-medium">{erro}</p>}
     </div>
   );
@@ -213,12 +342,14 @@ export function TravasNoEditor({ campos, onLiberar }: {
  * alcance fica escrito no topo e em cada confirmação — "liberar o nome" de 5
  * produtos e de 1.400 é o mesmo clique, e a diferença precisa estar à vista.
  */
-export function PainelDeTravas({ products, marcados, onLiberar, onVer, onFechar }: {
+export function PainelDeTravas({ products, marcados, onLiberar, onTravar, onVer, onFechar }: {
   products: Product[];
   /** Ids marcados na lista. Vazio = age no catálogo inteiro. */
   marcados: string[];
   /** `ids` nulo = catálogo inteiro; `campos` nulo = todas as travas. */
   onLiberar: (ids: string[] | null, campos: string[] | null) => Promise<number>;
+  /** Trava um campo à mão nos produtos dados. Devolve quantos ganharam a trava. */
+  onTravar: (ids: string[], campos: string[]) => Promise<number>;
   /** Filtra a lista pelos produtos com aquele campo travado ('*' = qualquer). */
   onVer: (campo: string) => void;
   onFechar: () => void;
@@ -227,6 +358,8 @@ export function PainelDeTravas({ products, marcados, onLiberar, onVer, onFechar 
   const [rodando, setRodando] = useState(false);
   const [resultado, setResultado] = useState('');
   const [erro, setErro] = useState('');
+  const [campoParaTravar, setCampoParaTravar] = useState('');
+  const [confirmandoTrava, setConfirmandoTrava] = useState(false);
 
   const soMarcados = marcados.length > 0;
   const alvo = useMemo(
@@ -266,6 +399,26 @@ export function PainelDeTravas({ products, marcados, onLiberar, onVer, onFechar 
       );
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível liberar. Tente de novo.');
+    } finally {
+      setRodando(false);
+    }
+  };
+
+  const travar = async () => {
+    setConfirmandoTrava(false);
+    setErro('');
+    setResultado('');
+    setRodando(true);
+    try {
+      const n = await onTravar(marcados, [campoParaTravar]);
+      setResultado(
+        n === 0
+          ? `Os produtos marcados já estavam com "${rotuloDoCampo(campoParaTravar)}" travado.`
+          : `"${rotuloDoCampo(campoParaTravar)}" travado em ${n} produto(s): o ERP passa a ser ignorado nesse campo.`,
+      );
+      setCampoParaTravar('');
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível travar. Tente de novo.');
     } finally {
       setRodando(false);
     }
@@ -368,6 +521,45 @@ export function PainelDeTravas({ products, marcados, onLiberar, onVer, onFechar 
             </ul>
           )}
 
+          {/*
+            Travar em massa só existe com produtos marcados. Soltar o catálogo
+            inteiro é seguro; travar o estoque do catálogo inteiro num clique
+            não é.
+          */}
+          <div id="locks-bulk-lock" className="rounded-xl border border-gray-200 px-3 py-3 space-y-2">
+            <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+              <Lock size={13} aria-hidden="true" /> Travar um campo (o painel manda)
+            </p>
+            {soMarcados ? (
+              <div className="flex items-stretch gap-2 flex-wrap">
+                <select
+                  id="locks-bulk-field"
+                  aria-label="Campo para travar"
+                  value={campoParaTravar}
+                  onChange={(e) => setCampoParaTravar(e.target.value)}
+                  className="flex-1 min-w-[160px] border border-gray-200 rounded-lg py-2.5 px-3 text-sm bg-white"
+                >
+                  <option value="">— escolha o campo —</option>
+                  {CAMPOS_DO_ERP.map((c) => (
+                    <option key={c.campo} value={c.campo}>{c.rotulo}</option>
+                  ))}
+                </select>
+                <Btn
+                  variant="ghost"
+                  disabled={rodando || campoParaTravar === ''}
+                  onClick={() => setConfirmandoTrava(true)}
+                >
+                  <Lock size={15} /> Travar nos {marcados.length} marcados
+                </Btn>
+              </div>
+            ) : (
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                Marque os produtos na lista e abra esta tela de novo. Travar é sempre em produtos
+                escolhidos, nunca no catálogo inteiro de uma vez.
+              </p>
+            )}
+          </div>
+
           {porCampo.length > 1 && (
             <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
               <button
@@ -388,6 +580,25 @@ export function PainelDeTravas({ products, marcados, onLiberar, onVer, onFechar 
           )}
         </div>
       </div>
+
+      {confirmandoTrava && (
+        <ConfirmDialog
+          title="Travar o campo"
+          message={
+            `Travar "${rotuloDoCampo(campoParaTravar)}" nos ${marcados.length} produto(s) marcado(s)?`
+            + '\n\nNada muda agora. A partir do próximo envio, o que o ERP mandar para esse campo '
+            + 'nesses produtos é ignorado, e vale o que está no painel.'
+            + (CAMPOS_SENSIVEIS.includes(campoParaTravar)
+              ? '\n\nAtenção: este campo costuma vir do ERP. Com ele travado, a loja deixa de '
+                + 'acompanhar o ERP — estoque travado pode vender sem saldo, peso travado muda o frete.'
+              : '')
+          }
+          confirmLabel="Travar"
+          danger={CAMPOS_SENSIVEIS.includes(campoParaTravar)}
+          onCancel={() => setConfirmandoTrava(false)}
+          onConfirm={() => void travar()}
+        />
+      )}
 
       {confirmando && (
         <ConfirmDialog

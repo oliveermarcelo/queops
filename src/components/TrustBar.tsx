@@ -6,15 +6,13 @@
 import React from 'react';
 import { Truck, ShieldCheck, CreditCard, Headphones } from 'lucide-react';
 
-import { INSTALLMENTS } from '../config';
-
 const ITEMS = [
   { icon: Truck, title: 'Envio para o mundo', sub: 'Nacional e internacional' },
-  // O número vem da constante: escrito à mão aqui, ficaria para trás na
-  // próxima vez que o parcelamento mudar — foi o que acabou de acontecer.
-  { icon: CreditCard, title: `Até ${INSTALLMENTS}x sem juros`, sub: 'Ou 5% OFF no Pix' },
-  { icon: ShieldCheck, title: 'Feito à mão', sub: 'Artesanal desde 1996' },
-  { icon: Headphones, title: 'Atendimento', sub: 'Suporte humano' },
+  // Textos pedidos pela lojista (dez/2026). O parcelamento e o desconto do Pix
+  // continuam ditos onde valem: no preço do produto e no checkout.
+  { icon: CreditCard, title: 'Pagamento', sub: 'Pix ou Cartão' },
+  { icon: ShieldCheck, title: 'Fabricação Própria', sub: 'Feito à mão desde 1996' },
+  { icon: Headphones, title: 'Atendimento', sub: 'Fale direto com a gente' },
 ];
 
 export default function TrustBar() {

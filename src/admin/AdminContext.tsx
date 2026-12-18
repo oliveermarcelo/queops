@@ -47,6 +47,8 @@ interface AdminContextValue {
    * tiveram trava solta de fato.
    */
   liberarTravasEmMassa: (ids: string[] | null, fields: string[] | null) => Promise<number>;
+  /** Trava campos à mão nos produtos dados. Devolve quantos ganharam trava. */
+  travarCamposEmMassa: (ids: string[], fields: string[]) => Promise<number>;
   deleteProduct: (id: string, definitivo?: boolean) => Promise<void>;
   setOrderStatus: (id: string, status: OrderStatus, cancelReason?: string) => Promise<void>;
   updateCategoryShowcase: (
@@ -272,6 +274,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         const r = await store.liberarTravasEmMassa(ids, fields);
         if (alive.current) setState((s) => ({ ...s, products: r.products }));
         return r.released;
+      },
+
+      travarCamposEmMassa: async (ids, fields) => {
+        const r = await store.travarCamposEmMassa(ids, fields);
+        if (alive.current) setState((s) => ({ ...s, products: r.products }));
+        return r.locked;
       },
 
       /*

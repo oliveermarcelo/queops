@@ -29,7 +29,7 @@ export const INSTALLMENTS = 10;
  */
 export const LOJA = {
   /** Como o número é lido por uma pessoa. */
-  telefone: '(11) 99867-0049',
+  telefone: '+55 (11) 99867-0049',
   /** O mesmo número no formato que o `tel:` exige. */
   telefoneLink: 'tel:+5511998670049',
   /** E no formato do WhatsApp: código do país, DDD e número, sem sinais. */

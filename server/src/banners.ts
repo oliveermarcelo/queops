@@ -46,6 +46,8 @@ export interface HeroSlide {
    * imagem aparece limpa — para arte que já vem com o texto desenhado.
    */
   veil: boolean;
+  /** Intensidade do véu, de 0 a 100 (%). 100 é o véu cheio de sempre. */
+  veilStrength: number;
   active: boolean;
 }
 
@@ -97,6 +99,7 @@ export const DEFAULT_BANNERS: Banners = {
       cta: 'Ver pirâmides',
       link: categoria('piramides'),
       veil: true,
+      veilStrength: 100,
       active: true,
     },
     {
@@ -109,6 +112,7 @@ export const DEFAULT_BANNERS: Banners = {
       cta: 'Ver cristais',
       link: categoria('cristais'),
       veil: true,
+      veilStrength: 100,
       active: true,
     },
     {
@@ -121,6 +125,7 @@ export const DEFAULT_BANNERS: Banners = {
       cta: 'Ver incensos',
       link: categoria('incensos'),
       veil: true,
+      veilStrength: 100,
       active: true,
     },
   ],
@@ -219,6 +224,18 @@ function link(v: unknown, padrao: BannerLink): BannerLink {
  * O que não é reconhecido cai no padrão; texto é cortado no tamanho que o
  * layout aguenta.
  */
+/**
+ * Intensidade do véu, de 0 a 100.
+ *
+ * Banner gravado antes deste campo existir não tem o valor: vale 100, que é o
+ * véu de sempre — publicar a novidade não pode clarear o banner de ninguém.
+ */
+function intensidade(v: unknown): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return 100;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
 export function normalizarBanners(bruto: unknown): Banners {
   const o = objeto(bruto);
 
@@ -241,6 +258,7 @@ export function normalizarBanners(bruto: unknown): Banners {
       cta: texto(s.cta, 30),
       link: link(s.link, PRODUTOS),
       veil: ligado(s.veil, true),
+      veilStrength: intensidade(s.veilStrength),
       active: ligado(s.active, true),
     });
   }

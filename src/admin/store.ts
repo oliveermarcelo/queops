@@ -64,6 +64,16 @@ export function liberarTravasEmMassa(
 }
 
 /**
+ * Trava campos à mão ("o painel manda"), sem editar valor. Sempre em produtos
+ * escolhidos — não existe travar o catálogo inteiro. Devolve a lista atualizada.
+ */
+export function travarCamposEmMassa(
+  ids: string[], fields: string[],
+): Promise<{ locked: number; products: Product[] }> {
+  return api.post('/admin/products/locks/travar', { ids, fields });
+}
+
+/**
  * Sem `definitivo`, tira o produto da vitrine (exclusão suave) e o mantém no
  * painel. Com `definitivo`, apaga a linha — o servidor recusa com 409 se o
  * produto já foi vendido, porque o pedido de quem comprou ficaria sem o item.

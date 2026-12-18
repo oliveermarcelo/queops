@@ -65,13 +65,36 @@ export function Btn({
 }
 
 export function Field({
-  label, children,
-}: { label: string; children: React.ReactNode; key?: React.Key }) {
+  label, children, extra,
+}: {
+  label: string; children: React.ReactNode; key?: React.Key;
+  /** Controle pequeno à direita do rótulo (o cadeado do ERP, por exemplo). */
+  extra?: React.ReactNode;
+}) {
+  if (extra === undefined || extra === null || extra === false) {
+    return (
+      <label className="block">
+        <span className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">{label}</span>
+        {children}
+      </label>
+    );
+  }
+  /*
+   * Com controle ao lado, o rótulo e o botão ficam FORA um do outro: botão
+   * dentro de <label> faz o toque no cadeado também focar o campo, e no
+   * celular isso abre o teclado por cima do que a pessoa acabou de tocar.
+   */
   return (
-    <label className="block">
-      <span className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">{label}</span>
-      {children}
-    </label>
+    <div className="block">
+      <div className="flex items-end justify-between gap-2 mb-1.5">
+        <span className="text-xs font-bold text-gray-500 uppercase tracking-wider min-w-0">{label}</span>
+        <span className="flex-shrink-0">{extra}</span>
+      </div>
+      <label className="block">
+        <span className="sr-only">{label}</span>
+        {children}
+      </label>
+    </div>
   );
 }
 

@@ -130,8 +130,11 @@ export default function Hero({ onOpenProducts, onSelectCategory }: HeroProps) {
                   Véu desligado = arte que já traz o texto desenhado: a imagem
                   aparece limpa, sem o verde por cima.
                 */}
-                {slide.veil && (
-                  <div className={`absolute inset-0 bg-gradient-to-r ${VEUS[posicao % VEUS.length]}`} />
+                {slide.veil && (slide.veilStrength ?? 100) > 0 && (
+                  <div
+                    className={`absolute inset-0 bg-gradient-to-r ${VEUS[posicao % VEUS.length]}`}
+                    style={{ opacity: (slide.veilStrength ?? 100) / 100 }}
+                  />
                 )}
 
                 {/*

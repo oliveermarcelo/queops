@@ -288,6 +288,16 @@ export default function App() {
         searchQuery={searchQuery}
         setSearchQuery={(q) => {
           setSearchQuery(q);
+          /*
+           * A lupa procura na loja INTEIRA. Antes o termo era combinado com a
+           * categoria que estivesse aberta: quem estava em "Incensos" e
+           * buscava "pirâmide" via um item só, ou nenhum, e concluía que a
+           * loja não tinha a peça.
+           */
+          if (q.trim() !== '') {
+            setActiveCategory('all');
+            setActiveSubcategory(null);
+          }
           if (view !== 'products') setView('products');
         }}
         onSelectCategory={selectCategory}
@@ -376,6 +386,7 @@ export default function App() {
       )}
 
       <Footer
+        onSelectCategory={selectCategory}
         onOpenStory={() => setIsStoryOpen(true)}
         onOpenCertifications={() => setIsCertificationsOpen(true)}
         onOpenLegal={abrirDocumentoLegal}

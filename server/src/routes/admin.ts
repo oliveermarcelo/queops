@@ -22,7 +22,7 @@ import {
   produtosSemCategoria, reaplicarCodigo, registrarCodigoOrfao,
 } from '../erp-categorias.ts';
 import {
-  CAMPOS_TRAVAVEIS, colunaDoCampo, destravarCampos, destravarEmMassa, travarCamposEditados,
+  CAMPOS_TRAVAVEIS, colunaDoCampo, destravarCampos, destravarEmMassa, travarCamposEditados, travarEmMassa,
 } from '../erp-produtos.ts';
 import { diasDeFabricacao } from '../fabricacao.ts';
 import {
@@ -781,6 +781,44 @@ adminRoutes.post('/products/locks/liberar', h(async (req, res) => {
   jsonOk(res, {
     ok: true,
     released,
+    products: await fetchProducts({ onlyActive: false }),
+  });
+}));
+
+/**
+ * POST /api/admin/products/locks/travar — "o painel manda", por escolha.
+ *
+ * Corpo: `{ ids: [...], fields: [...] }`. Os dois são obrigatórios: não existe
+ * "travar tudo no catálogo inteiro" (ver `travarEmMassa`). Serve para um
+ * produto só — o cadeado ao lado do campo, no cadastro — e para os marcados na
+ * lista.
+ *
+ * Travar não muda valor nenhum: só faz o próximo envio do ERP ser ignorado
+ * naquele campo.
+ */
+adminRoutes.post('/products/locks/travar', h(async (req, res) => {
+  await requireAdmin(req);
+  const b = body(req);
+
+  const ids = Array.isArray(b.ids)
+    ? [...new Set((b.ids as unknown[]).map((x) => String(x ?? '').trim()).filter((x) => x !== ''))]
+    : [];
+  if (ids.length === 0) fail('Marque ao menos um produto.', 422, 'no_products');
+  if (ids.length > LOTE_DE_CATEGORIA) {
+    fail(`Selecione até ${LOTE_DE_CATEGORIA} produtos por vez.`, 422, 'too_many');
+  }
+
+  const campos = Array.isArray(b.fields)
+    ? (b.fields as unknown[]).map((x) => String(x ?? '').trim()).filter((x) => x !== '')
+    : [];
+  if (campos.length === 0) fail('Escolha ao menos um campo.', 422, 'no_fields');
+  const estranho = campos.find((c) => !CAMPOS_TRAVAVEIS.includes(c));
+  if (estranho !== undefined) fail(`Campo desconhecido: ${estranho}.`, 422, 'invalid_field');
+
+  const locked = await travarEmMassa(ids, campos);
+  jsonOk(res, {
+    ok: true,
+    locked,
     products: await fetchProducts({ onlyActive: false }),
   });
 }));

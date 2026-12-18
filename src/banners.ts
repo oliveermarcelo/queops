@@ -30,6 +30,7 @@ export const DEFAULT_BANNERS: Banners = {
       cta: 'Ver pirâmides',
       link: categoria('piramides'),
       veil: true,
+      veilStrength: 100,
       active: true,
     },
     {
@@ -42,6 +43,7 @@ export const DEFAULT_BANNERS: Banners = {
       cta: 'Ver cristais',
       link: categoria('cristais'),
       veil: true,
+      veilStrength: 100,
       active: true,
     },
     {
@@ -54,6 +56,7 @@ export const DEFAULT_BANNERS: Banners = {
       cta: 'Ver incensos',
       link: categoria('incensos'),
       veil: true,
+      veilStrength: 100,
       active: true,
     },
   ],

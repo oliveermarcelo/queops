@@ -655,17 +655,24 @@ export default function ProductDetailPage({
               {/* Stock signal */}
               <div className="flex items-center gap-2 text-sm">
                 {inStock ? (
-                  lowStock ? (
-                    <span className="inline-flex items-center gap-1.5 font-bold text-amber-600">
-                      <span className="relative flex w-2 h-2">
-                        <span className="absolute inline-flex w-full h-full rounded-full bg-amber-400 opacity-70 animate-ping" />
-                        <span className="relative inline-flex w-2 h-2 rounded-full bg-amber-500" />
-                      </span>
-                      Últimas {stock} unidades — corra!
-                    </span>
-                  ) : fabricacao > 0 ? (
+                  /*
+                    Estoque baixo aqui não é "vai acabar": a loja fabrica as
+                    peças. São N prontas, e depois vêm outras. Por isso o tom
+                    é neutro, verde e sem animação de urgência.
+
+                    Com prazo de fabricação o aviso é o de baixo, e não este:
+                    hoje o prazo entra na entrega mesmo havendo saldo, então
+                    dizer "pronta entrega" ao lado de "leva até 20 dias para
+                    ficar pronta" seria prometer duas coisas opostas.
+                  */
+                  fabricacao > 0 ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
                       <BadgeCheck className="w-4 h-4" /> Disponível · fabricação própria
+                    </span>
+                  ) : lowStock ? (
+                    <span id="detail-stock-ready" className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
+                      <BadgeCheck className="w-4 h-4" />
+                      {stock === 1 ? '1 peça em pronta entrega' : `${stock} peças em pronta entrega`}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">

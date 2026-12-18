@@ -54,6 +54,7 @@ test('slide incompleto ganha valores seguros', () => {
   assert.equal(s.id, 'slide-1');
   assert.equal(s.image, '');
   assert.equal(s.veil, true);
+  assert.equal(s.veilStrength, 100, 'banner antigo, sem o campo, fica com o véu cheio');
   assert.equal(s.active, true);
   assert.deepEqual(s.link, { type: 'products', category: '', subcategory: '', url: '' });
 });
@@ -118,4 +119,15 @@ test('a vitrine só recebe os slides ligados', () => {
   });
   assert.deepEqual(bannersDaVitrine(b).hero.map((s) => s.id), ['a']);
   assert.equal(b.hero.length, 2, 'o painel continua vendo os dois');
+});
+
+test('intensidade do véu fica entre 0 e 100', () => {
+  const hero = normalizarBanners({ hero: [
+    { title: 'a', veilStrength: 40 },
+    { title: 'b', veilStrength: 250 },
+    { title: 'c', veilStrength: -3 },
+    { title: 'd', veilStrength: 'abc' },
+    { title: 'e', veilStrength: '35' },
+  ] }).hero;
+  assert.deepEqual(hero.map((s) => s.veilStrength), [40, 100, 0, 100, 35]);
 });

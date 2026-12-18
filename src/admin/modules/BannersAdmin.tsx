@@ -383,7 +383,10 @@ function EditorDeSlide({
 
           <CampoDeImagem valor={slide.image} medida={MEDIDAS.hero} onMudar={(image) => onMudar({ image })}>
             {slide.veil && (
-              <div className="absolute inset-0 bg-gradient-to-r from-brand-green-900/95 from-30% via-brand-green-700/85 via-58% to-brand-green-300/60" />
+              <div
+                className="absolute inset-0 bg-gradient-to-r from-brand-green-900/95 from-30% via-brand-green-700/85 via-58% to-brand-green-300/60"
+                style={{ opacity: (slide.veilStrength ?? 100) / 100 }}
+              />
             )}
             <div className="absolute inset-0 flex flex-col justify-center px-[6%] max-w-[62%] pointer-events-none">
               {slide.kicker !== '' && (
@@ -418,6 +421,32 @@ function EditorDeSlide({
                 ? 'Ligado: a foto fica esverdeada e o texto branco tem leitura. Use com foto sem texto.'
                 : 'Desligado: a imagem aparece limpa. Use com arte que já traz o texto — e deixe os campos abaixo vazios.'}
             </p>
+            {slide.veil && (
+              <div className="pt-1">
+                <label
+                  htmlFor={`veu-${slide.id}`}
+                  className="flex items-center justify-between text-xs font-semibold text-gray-700"
+                >
+                  <span>Intensidade do véu</span>
+                  <span className="tabular-nums text-gray-500">{slide.veilStrength ?? 100}%</span>
+                </label>
+                {/* Alvo alto de propósito: no celular o dedo precisa pegar o controle. */}
+                <input
+                  id={`veu-${slide.id}`}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={slide.veilStrength ?? 100}
+                  onChange={(e) => onMudar({ veilStrength: Number(e.target.value) })}
+                  className="w-full h-8 accent-brand-green-700 cursor-pointer"
+                />
+                <p className="text-[11px] text-gray-500 leading-relaxed">
+                  A prévia acima mostra o resultado. Abaixo de uns 50%, confira se o texto branco
+                  continua legível sobre a sua foto.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -598,7 +627,7 @@ export default function BannersAdmin() {
       hero: [...rascunho.hero, {
         id, image: '', kicker: '', title: '', highlight: '', subtitle: '', cta: '',
         link: { type: 'products', category: '', subcategory: '', url: '' },
-        veil: true, active: true,
+        veil: true, veilStrength: 100, active: true,
       }],
     });
     setAberto(id);

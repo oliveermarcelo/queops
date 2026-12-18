@@ -525,6 +525,7 @@ PUT /api/v1/categories/0004/link
       "image": "https://erp.uno/fotos/8821.jpg",  // ENDEREÇO; a loja baixa (4.2.1)
       "weight": 1.2,                        // número, em QUILOS
       "weightLabel": "Base 15cm · cobre",   // só texto de vitrine; não é peso
+      "productionDays": 12,                 // opcional; só aparece quando > 0
       "tag": "mais vendido",                // opcional
       "highlight": true,                    // opcional
       "active": true,
@@ -543,6 +544,14 @@ PUT /api/v1/categories/0004/link
         'o que a loja fez com o produto depois que ele chegou: se está retido para conferência e '
         'se pertence a um grupo de variações. Mandá-los numa gravação não tem efeito. A seção 4.7 '
         'explica os dois assuntos.', P))
+    add(Paragraph(
+        '<b>productionDays</b> é o prazo de fabricação, em <b>dias úteis inteiros</b> (0 a 365), '
+        'para peça produzida depois da venda. A loja soma esse número ao prazo do frete em tudo '
+        'que o cliente lê. Aceito em <font face="Courier">PUT /products/{id}</font> e em '
+        '<font face="Courier">POST /products/batch</font>; na leitura, só aparece quando é maior '
+        'que zero. Fração é arredondada para cima, com aviso em '
+        '<font face="Courier">warnings</font>; acima de 365 é recusado. Para pronta entrega, '
+        'envie 0 ou não envie. Respeita a trava de campo como os demais.', P))
     add(Spacer(1, 6))
     add(aviso(
         'MUDOU NA 2.3: weight é número em quilos, e stock aceita fração',
@@ -1276,7 +1285,8 @@ PUT /api/v1/products/piramide-cobre-15cm-1001
 # 3. estado real: preço 149,90 (do painel) e estoque 40 (do ERP)
 
 # 4. quando a promoção acabar, o painel solta a trava e o ERP volta a mandar:
-#    Painel → Produtos → (produto) → "voltar a seguir o ERP"
+#    Painel → Produtos → (produto) → cadeado ao lado do campo, ou
+#    Painel → Produtos → "Travas do ERP" (vários produtos de uma vez)
 
 # o produto também informa as travas na leitura, para o ERP saber antes:
 GET /api/v1/products/{id} → { "product": { ..., "lockedFields": ["price"] } }
@@ -1290,6 +1300,16 @@ GET /api/v1/products/{id} → { "product": { ..., "lockedFields": ["price"] } }
         'virar log ou alerta</b>: divergência silenciosa entre ERP e loja é o defeito que aparece '
         'no faturamento, semanas depois.', P))
 
+    add(Paragraph(
+        '<b>Quem trava e quem solta é a lojista, no painel.</b> A trava nasce de dois jeitos: '
+        'ao salvar um campo alterado (só o campo que mudou; para estoque, preço, peso e ativo o '
+        'painel pergunta antes) ou por escolha, no cadeado ao lado do campo, sem mexer no valor. '
+        'Soltar é no mesmo cadeado, ou em massa na tela "Travas do ERP", que também filtra a '
+        'lista por campo travado. <b>Soltar a trava não altera o valor:</b> o produto fica como '
+        'está até o ERP enviar de novo — depois de combinar uma liberação, reenvie o produto. '
+        'A API não tem rota para soltar trava: <font face="Courier">lockedFields</font> é somente '
+        'leitura para o ERP.', P))
+
     add(Paragraph('6.2 Matriz de responsabilidade sugerida', H2))
     add(tabela(
         ['Campo', 'Dono', 'Observação'],
@@ -1302,6 +1322,7 @@ GET /api/v1/products/{id} → { "product": { ..., "lockedFields": ["price"] } }
             ['name / description', 'ERP com sobrescrita', 'A loja costuma preferir o texto de vitrine ao do ERP.'],
             ['weight', 'ERP', 'Número, em quilos. Alimenta o frete; vazio custa dinheiro (seção 4).'],
             ['weightLabel', 'Painel', 'Medida exibida na vitrine. O ERP pode ignorar.'],
+            ['productionDays', 'Painel ou ERP', 'Dias úteis de fabricação, somados ao prazo do frete.'],
             ['image', 'ERP com sobrescrita', 'Endereço público; a loja baixa (4.2.1). Travável no painel.'],
             ['longDescription / tag / highlight', 'Loja', 'Conteúdo de vitrine; o ERP não deve enviar.'],
             ['active', 'ERP com sobrescrita', 'ERP inativa por descontinuação; loja, por curadoria.'],

@@ -4,6 +4,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
+import { contemTermo } from '../utils/busca';
 import { Search, SlidersHorizontal, X, ChevronDown } from 'lucide-react';
 import { Product } from '../types';
 import { useCatalog } from '../catalog/CatalogContext';
@@ -98,7 +99,7 @@ export default function ProductsPage({
   const subEhCategoria = membrosDoGrupo.includes(activeSubcategory ?? '');
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim();
     const list = products.filter((product) => {
       const matchCat = matchesCategory(product, activeCategory, membrosDoGrupo);
       const matchSub = !activeSubcategory
@@ -112,13 +113,17 @@ export default function ProductsPage({
        * aqui tem na mão o código da variação, nunca o do grupo — sem isso, a
        * busca não acharia nada e a peça pareceria não existir na loja.
        */
+      /*
+       * Tudo vira um texto só, comparado sem acento e sem maiúsculas. Num
+       * grupo, `searchTerms` traz também o NOME de cada variação: o grupo pode
+       * se chamar "Linha Cobre" e a peça procurada, "Pirâmide de Cobre 15 cm".
+       */
       const matchSearch =
         !q ||
-        product.name.toLowerCase().includes(q) ||
-        product.description.toLowerCase().includes(q) ||
-        product.categoryLabel.toLowerCase().includes(q) ||
-        product.sku.toLowerCase().includes(q) ||
-        (product.searchTerms ?? '').toLowerCase().includes(q);
+        contemTermo(
+          `${product.name} ${product.description} ${product.categoryLabel} ${product.sku} ${product.searchTerms ?? ''}`,
+          q,
+        );
       const matchPrice = product.price <= priceCeiling;
       return matchCat && matchSub && matchSearch && matchPrice;
     });
@@ -142,6 +147,12 @@ export default function ProductsPage({
     products, activeCategory, activeSubcategory, searchQuery, priceCeiling, sort,
     membrosDoGrupo, subEhCategoria,
   ]);
+
+  /** Quantas peças há na lista, abrindo cada grupo nas variações dele. */
+  const pecasContandoVariacoes = useMemo(
+    () => filteredProducts.reduce((n, p) => n + (p.group ? p.group.variants.length : 1), 0),
+    [filteredProducts],
+  );
 
   const handleResetFilters = () => {
     onSelectCategory('all');
@@ -279,6 +290,14 @@ export default function ProductsPage({
             <p className="text-sm text-gray-500 mt-1">
               {filteredProducts.length} {filteredProducts.length === 1 ? 'produto encontrado' : 'produtos encontrados'}
               {searchQuery && <> para “{searchQuery}”</>}
+              {/*
+                Um grupo de variações ocupa UM cartão, mas pode ter dez tamanhos
+                dentro. Sem dizer isso, quem busca "pirâmide" vê "48 produtos" e
+                acha que a loja escondeu os outros cem.
+              */}
+              {pecasContandoVariacoes > filteredProducts.length && (
+                <> · {pecasContandoVariacoes} peças contando tamanhos e modelos</>
+              )}
             </p>
           </div>
 
