@@ -5664,6 +5664,36 @@ async function destravarCampos(id, campos, exec = q) {
   return restantes;
 }
 __name(destravarCampos, "destravarCampos");
+async function travarEmMassa(ids, campos, exec = q) {
+  const novos = campos.filter((c) => c in CAMPOS);
+  if (ids.length === 0 || novos.length === 0) return 0;
+  const linhas = await exec.all(
+    `SELECT id, locked_fields FROM products WHERE id IN (${ids.map(() => "?").join(",")})`,
+    ids
+  );
+  const porResultado = /* @__PURE__ */ new Map();
+  for (const linha of linhas) {
+    const antes = camposTravados(linha);
+    if (novos.every((c) => antes.includes(c))) continue;
+    const chave = serializarTravas([...antes, ...novos]);
+    const lista = porResultado.get(chave);
+    if (lista) lista.push(String(linha.id));
+    else porResultado.set(chave, [String(linha.id)]);
+  }
+  let mudados = 0;
+  for (const [travas, lista] of porResultado) {
+    for (let i = 0; i < lista.length; i += 500) {
+      const lote = lista.slice(i, i + 500);
+      await exec.run(
+        `UPDATE products SET locked_fields = ? WHERE id IN (${lote.map(() => "?").join(",")})`,
+        [travas, ...lote]
+      );
+      mudados += lote.length;
+    }
+  }
+  return mudados;
+}
+__name(travarEmMassa, "travarEmMassa");
 async function destravarEmMassa(ids, campos, exec = q) {
   if (ids !== null && ids.length === 0) return 0;
   const soltar = campos === null ? null : new Set(campos.filter((c) => c in CAMPOS));
@@ -5724,6 +5754,7 @@ var DEFAULT_BANNERS = {
       cta: "Ver pir\xE2mides",
       link: categoria("piramides"),
       veil: true,
+      veilStrength: 100,
       active: true
     },
     {
@@ -5736,6 +5767,7 @@ var DEFAULT_BANNERS = {
       cta: "Ver cristais",
       link: categoria("cristais"),
       veil: true,
+      veilStrength: 100,
       active: true
     },
     {
@@ -5748,6 +5780,7 @@ var DEFAULT_BANNERS = {
       cta: "Ver incensos",
       link: categoria("incensos"),
       veil: true,
+      veilStrength: 100,
       active: true
     }
   ],
@@ -5827,6 +5860,12 @@ function link(v, padrao) {
   return { ...padrao };
 }
 __name(link, "link");
+function intensidade(v) {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return 100;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+__name(intensidade, "intensidade");
 function normalizarBanners(bruto) {
   const o = objeto(bruto);
   const usados = /* @__PURE__ */ new Set();
@@ -5847,6 +5886,7 @@ function normalizarBanners(bruto) {
       cta: texto(s.cta, 30),
       link: link(s.link, PRODUTOS),
       veil: ligado(s.veil, true),
+      veilStrength: intensidade(s.veilStrength),
       active: ligado(s.active, true)
     });
   }
@@ -6439,6 +6479,25 @@ adminRoutes.post("/products/locks/liberar", h(async (req, res) => {
   jsonOk(res, {
     ok: true,
     released,
+    products: await fetchProducts({ onlyActive: false })
+  });
+}));
+adminRoutes.post("/products/locks/travar", h(async (req, res) => {
+  await requireAdmin(req);
+  const b = body(req);
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map((x) => String(x ?? "").trim()).filter((x) => x !== ""))] : [];
+  if (ids.length === 0) fail("Marque ao menos um produto.", 422, "no_products");
+  if (ids.length > LOTE_DE_CATEGORIA) {
+    fail(`Selecione at\xE9 ${LOTE_DE_CATEGORIA} produtos por vez.`, 422, "too_many");
+  }
+  const campos = Array.isArray(b.fields) ? b.fields.map((x) => String(x ?? "").trim()).filter((x) => x !== "") : [];
+  if (campos.length === 0) fail("Escolha ao menos um campo.", 422, "no_fields");
+  const estranho = campos.find((c) => !CAMPOS_TRAVAVEIS.includes(c));
+  if (estranho !== void 0) fail(`Campo desconhecido: ${estranho}.`, 422, "invalid_field");
+  const locked = await travarEmMassa(ids, campos);
+  jsonOk(res, {
+    ok: true,
+    locked,
     products: await fetchProducts({ onlyActive: false })
   });
 }));
