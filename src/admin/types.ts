@@ -196,6 +196,8 @@ export interface StoreSettings {
   closedMessage?: string;
   /** Produto novo do ERP nasce retido para conferência de agrupamento. */
   holdNewProducts?: boolean;
+  /** Venda sob encomenda: peça com prazo de fabricação vende sem saldo. */
+  madeToOrder?: boolean;
 }
 
 // ---- Abandoned carts ----

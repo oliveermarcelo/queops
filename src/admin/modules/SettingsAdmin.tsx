@@ -151,6 +151,46 @@ export default function SettingsAdmin() {
         )}
       </Card>
 
+      {/*
+        Venda sob encomenda. Cartão próprio pelo mesmo motivo da cortina: muda
+        o que a loja aceita vender, não é um dado de cadastro.
+      */}
+      <Card className="p-5 space-y-3">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h3 className="font-bold text-gray-800">Venda sob encomenda</h3>
+            <p className="text-xs text-gray-400 leading-relaxed max-w-2xl mt-0.5">
+              Vale só para produto com <b>prazo de fabricação</b> cadastrado. Ligado: havendo
+              estoque, a peça sai como pronta entrega, sem o prazo; sem estoque (ou pedindo mais
+              do que há), o produto <b>continua à venda</b> e o pedido inteiro leva o prazo de
+              fabricação. Desligado: sem estoque o produto fica indisponível, e o prazo de
+              fabricação é somado sempre.
+            </p>
+          </div>
+          <label className="flex items-center gap-2.5 cursor-pointer select-none shrink-0">
+            <input
+              id="settings-made-to-order"
+              type="checkbox"
+              checked={form.madeToOrder === true}
+              onChange={(e) => set({ madeToOrder: e.target.checked })}
+              className="accent-primary-blue w-5 h-5"
+            />
+            <span className={`text-sm font-bold ${
+              form.madeToOrder === true ? 'text-emerald-700' : 'text-gray-500'
+            }`}>
+              {form.madeToOrder === true ? 'Ligada' : 'Desligada'}
+            </span>
+          </label>
+        </div>
+        {form.madeToOrder === true && (
+          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Com isto ligado, o estoque desses produtos precisa ser o de <b>peças realmente
+            prontas</b>. Um saldo "de enfeite", posto só para o produto aparecer, passa a ser
+            prometido ao cliente como pronta entrega.
+          </p>
+        )}
+      </Card>
+
       <div className="flex items-center justify-between gap-4">
         <p className="text-[11px] text-gray-400 max-w-sm">
           Estes valores valem para a loja inteira: o checkout usa o desconto do Pix e o mínimo de

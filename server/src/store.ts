@@ -47,6 +47,8 @@ export interface StoreSettings {
   storeClosed: boolean;
   /** O que o visitante lê quando a loja está fechada. Vazio usa um texto padrão. */
   closedMessage: string;
+  /** Venda sob encomenda (ver fabricacao.ts). Desligada = comportamento de sempre. */
+  madeToOrder: boolean;
   [k: string]: unknown;
 }
 
@@ -114,6 +116,13 @@ export const DEFAULT_SETTINGS: StoreSettings = {
    */
   storeClosed: false,
   closedMessage: '',
+  /*
+   * Venda sob encomenda: produto com prazo de fabricação continua à venda sem
+   * saldo. Padrão DESLIGADA — uma atualização não pode fazer a loja começar a
+   * aceitar pedido de peça que não está pronta. Quem liga é a lojista, no dia
+   * em que o saldo do ERP passar a ser o de peças realmente prontas.
+   */
+  madeToOrder: false,
 };
 
 export const DEFAULT_SHIPPING: ShippingConfig = {
@@ -254,6 +263,8 @@ export async function publicSettings(exec: Q = q): Promise<Record<string, unknow
      */
     storeClosed: s.storeClosed === true,
     closedMessage: String(s.closedMessage ?? ''),
+    // A vitrine precisa saber para não dizer "indisponível" de peça que vende.
+    madeToOrder: s.madeToOrder === true,
   };
 }
 
@@ -331,6 +342,15 @@ export function productRowToApi(
    */
   const fabricacao = diasDeFabricacao(r);
   if (fabricacao > 0) out.productionDays = fabricacao;
+  /*
+   * Medidas da caixa de envio, em centímetros. Mesma regra do prazo: só saem
+   * quando informadas. Ausente significa "sem medida" — a cotação usa as
+   * mínimas de postagem.
+   */
+  for (const [campo, coluna] of [['height', 'height_cm'], ['width', 'width_cm'], ['length', 'length_cm']] as const) {
+    const cm = Number(r[coluna]) || 0;
+    if (cm > 0) out[campo] = cm;
+  }
   /*
    * Campos travados contra o ERP (ver erp-produtos.ts). Só aparece quando há
    * algum: um array vazio em cada um dos 1.400 produtos seria ruído em toda

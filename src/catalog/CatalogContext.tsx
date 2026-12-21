@@ -13,6 +13,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { api } from '../api/client';
 import type { Banners, MenuCategory, Product, Category, ProductGroup } from '../types';
 import { DEFAULT_BANNERS } from '../banners';
+import { disponivel } from '../utils/prazo';
 
 export interface StorePublicSettings {
   name: string;
@@ -41,6 +42,8 @@ export interface StorePublicSettings {
    */
   storeClosed?: boolean;
   closedMessage?: string;
+  /** Venda sob encomenda ligada (ver utils/prazo.ts). */
+  madeToOrder?: boolean;
 }
 
 interface CatalogValue {
@@ -145,7 +148,9 @@ interface GrupoDoServidor extends ProductGroup {
  * para o menor entre as ativas: o card continua mostrando um preço de verdade
  * e a página explica que está esgotado — melhor do que um card com R$ 0,00.
  */
-function grupoComoProduto(g: GrupoDoServidor, porId: Map<string, Product>): Product | null {
+function grupoComoProduto(
+  g: GrupoDoServidor, porId: Map<string, Product>, encomenda: boolean,
+): Product | null {
   const variacoes = g.variants
     .map((v) => porId.get(v.productId))
     .filter((p): p is Product => p !== undefined && p.active !== false);
@@ -153,7 +158,8 @@ function grupoComoProduto(g: GrupoDoServidor, porId: Map<string, Product>): Prod
   // Grupo sem nenhuma variação viva não vira card: não há o que vender nele.
   if (variacoes.length === 0) return null;
 
-  const comEstoque = variacoes.filter((p) => (p.stock ?? 0) > 0);
+  // "Vendável" inclui a peça sem saldo que a loja faz sob encomenda.
+  const comEstoque = variacoes.filter((p) => disponivel(p, encomenda));
   const base = comEstoque.length > 0 ? comEstoque : variacoes;
   const menor = base.reduce((a, b) => (b.price < a.price ? b : a));
 
@@ -210,7 +216,7 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
     const agrupados = new Set<string>();
     const cards: Product[] = [];
     for (const g of grupos) {
-      const card = grupoComoProduto(g, index);
+      const card = grupoComoProduto(g, index, data?.settings?.madeToOrder === true);
       if (card === null) continue;
       cards.push(card);
       for (const v of g.variants) agrupados.add(v.productId);

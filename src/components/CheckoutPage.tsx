@@ -504,6 +504,10 @@ export default function CheckoutPage({
         payment: paymentMethod,
         coupon: appliedCoupon,
         shipping: freteEscolhido,
+        // O prazo de fabricação que esta tela mostrou. Se o estoque acabou
+        // neste meio-tempo e o prazo cresceu, o servidor recusa e a tela cota
+        // de novo — ninguém fecha pedido com um prazo que não leu.
+        productionDays: quote?.productionDays ?? 0,
         address: { cep, street, number, complement, neighborhood, city, state: stateCode },
         note,
         card: cartao === undefined ? undefined : {

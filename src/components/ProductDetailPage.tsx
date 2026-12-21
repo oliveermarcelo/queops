@@ -13,7 +13,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Product } from '../types';
 import { safeImageSrc } from '../utils/safeUrl';
 import { brlNumber } from '../utils/currency';
-import { diasDeFabricacao, diasUteis } from '../utils/prazo';
+import {
+  diasDeFabricacao, diasUteis, disponivel, fabricacaoPara, podeEncomendar,
+} from '../utils/prazo';
 import { api } from '../api/client';
 import { useCatalog } from '../catalog/CatalogContext';
 import { INSTALLMENTS } from '../config';
@@ -58,6 +60,8 @@ export default function ProductDetailPage({
   onSelectProduct,
 }: ProductDetailPageProps) {
   const { settings, productById } = useCatalog();
+  // Venda sob encomenda: peça fabricada vende sem saldo (ver utils/prazo.ts).
+  const encomenda = settings?.madeToOrder === true;
 
   /*
    * ESTA PÁGINA RECEBE O GRUPO E MOSTRA A VARIAÇÃO.
@@ -104,10 +108,10 @@ export default function ProductDetailPage({
       return p !== undefined && p.active !== false;
     };
     const escolhida = variacoesOrdenadas.find(
-      (v) => viva(v) && (productById(v.productId)?.stock ?? 0) > 0,
+      (v) => viva(v) && disponivel(productById(v.productId), encomenda),
     ) ?? variacoesOrdenadas.find(viva) ?? variacoesOrdenadas[0];
     return escolhida?.values ?? {};
-  }, [grupo, variacoesOrdenadas, productById]);
+  }, [grupo, variacoesOrdenadas, productById, encomenda]);
 
   const [valores, setValores] = useState<Record<string, string>>(valoresIniciais);
   useEffect(() => { setValores(valoresIniciais); }, [valoresIniciais]);
@@ -163,6 +167,14 @@ export default function ProductDetailPage({
   const [shippingError, setShippingError] = useState('');
   const [isCalculatingShipping, setIsCalculatingShipping] = useState(false);
 
+  /*
+   * Mudou a quantidade, a simulação de frete envelhece: o peso é outro e, com
+   * venda sob encomenda, o prazo também — duas unidades podem ser pronta
+   * entrega e cinco, vinte dias. Some com o resultado antigo em vez de deixar
+   * na tela um prazo que não vale mais.
+   */
+  useEffect(() => { setShippingResult(null); }, [quantity]);
+
   // Scroll to top when product changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -189,7 +201,7 @@ export default function ProductDetailPage({
     const pontos = (v: typeof variacoesOrdenadas[number]) =>
       Object.entries(valores).filter(([k, val]) => k !== eixo && v.values[k] === val).length;
     const comEstoque = vivas
-      .filter((v) => (productById(v.productId)?.stock ?? 0) > 0)
+      .filter((v) => disponivel(productById(v.productId), encomenda))
       .sort((a, b) => pontos(b) - pontos(a));
     const quaisquer = [...vivas].sort((a, b) => pontos(b) - pontos(a));
     return {
@@ -290,12 +302,18 @@ export default function ProductDetailPage({
    * entrega", que seria promessa falsa; e a simulação de frete passa a somar
    * estes dias ao prazo da transportadora, mostrando a conta.
    */
-  const fabricacao = diasDeFabricacao(product);
-
   // Stock signal
   const stock = product.stock ?? 0;
   const lowStock = stock > 0 && stock <= 6;
-  const inStock = stock > 0 || product.stock === undefined;
+  /*
+   * Sob encomenda: peça que a loja fabrica, com a venda sob encomenda ligada.
+   * Ela nunca fica "indisponível", e o prazo de fabricação só vale quando a
+   * quantidade escolhida passa do saldo — aí vale para o pedido inteiro.
+   */
+  const sobEncomenda = podeEncomendar(product, encomenda);
+  const fabricacao = fabricacaoPara(product, quantity, encomenda);
+  const fabricacaoDaPeca = diasDeFabricacao(product);
+  const inStock = stock > 0 || product.stock === undefined || sobEncomenda;
 
   // Recommended products (filter out current product, prefer same category)
   const relatedProducts = useMemo(() => {
@@ -665,7 +683,23 @@ export default function ProductDetailPage({
                     dizer "pronta entrega" ao lado de "leva até 20 dias para
                     ficar pronta" seria prometer duas coisas opostas.
                   */
-                  fabricacao > 0 ? (
+                  sobEncomenda ? (
+                    /*
+                      Peça fabricada, com venda sob encomenda. O número é dito
+                      sempre, e não só quando é baixo: é ele que separa
+                      "chega em uma semana" de "chega em um mês".
+                    */
+                    stock > 0 ? (
+                      <span id="detail-stock-ready" className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
+                        <BadgeCheck className="w-4 h-4 flex-shrink-0" />
+                        {stock === 1 ? '1 unidade em estoque' : `${stock} unidades em estoque`} · pronta entrega
+                      </span>
+                    ) : (
+                      <span id="detail-made-to-order" className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
+                        <Hammer className="w-4 h-4 flex-shrink-0" /> Feita sob encomenda
+                      </span>
+                    )
+                  ) : fabricacao > 0 ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
                       <BadgeCheck className="w-4 h-4" /> Disponível · fabricação própria
                     </span>
@@ -700,11 +734,29 @@ export default function ProductDetailPage({
                 >
                   <Hammer className="w-4.5 h-4.5 text-amber-700 flex-shrink-0 mt-0.5" aria-hidden="true" />
                   <p className="text-[13px] leading-snug text-amber-900 m-0">
-                    <strong>Peça de fabricação própria.</strong> Leva até{' '}
-                    <strong>{diasUteis(fabricacao)}</strong> para ficar pronta, e só então é
-                    enviada. Esse prazo é somado ao do frete.
+                    {sobEncomenda && stock > 0 ? (
+                      <>
+                        <strong>Você escolheu mais do que temos pronto.</strong> O pedido passa a
+                        ser sob encomenda: leva até <strong>{diasUteis(fabricacao)}</strong> para
+                        ficar pronto e segue inteiro, de uma vez. Esse prazo é somado ao do frete.
+                        Até {stock} {stock === 1 ? 'unidade' : 'unidades'}, sai como pronta entrega.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Peça de fabricação própria.</strong> Leva até{' '}
+                        <strong>{diasUteis(fabricacao)}</strong> para ficar pronta, e só então é
+                        enviada. Esse prazo é somado ao do frete.
+                      </>
+                    )}
                   </p>
                 </div>
+              )}
+              {/* Com saldo: avisa, sem alarde, o que acontece acima dele. */}
+              {sobEncomenda && stock > 0 && fabricacao === 0 && (
+                <p id="detail-made-to-order-hint" className="text-xs text-gray-500 leading-relaxed m-0">
+                  Acima de {stock} {stock === 1 ? 'unidade' : 'unidades'}, o pedido é feito sob
+                  encomenda: até {diasUteis(fabricacaoDaPeca)} para ficar pronto.
+                </p>
               )}
 
               {/* Purchase Action Panel */}

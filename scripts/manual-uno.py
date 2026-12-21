@@ -526,6 +526,9 @@ PUT /api/v1/categories/0004/link
       "weight": 1.2,                        // número, em QUILOS
       "weightLabel": "Base 15cm · cobre",   // só texto de vitrine; não é peso
       "productionDays": 12,                 // opcional; só aparece quando > 0
+      "height": 11,                         // caixa de envio, em CM; opcionais,
+      "width": 47.5,                        //   só aparecem quando informados
+      "length": 90,
       "tag": "mais vendido",                // opcional
       "highlight": true,                    // opcional
       "active": true,
@@ -552,6 +555,30 @@ PUT /api/v1/categories/0004/link
         'que zero. Fração é arredondada para cima, com aviso em '
         '<font face="Courier">warnings</font>; acima de 365 é recusado. Para pronta entrega, '
         'envie 0 ou não envie. Respeita a trava de campo como os demais.', P))
+    add(Paragraph(
+        '<b>height, width e length</b> são as medidas da <b>caixa de envio</b> (a embalagem, '
+        'não a peça), em <b>centímetros</b>, com até duas casas decimais. Aceitos em '
+        '<font face="Courier">PUT /products/{id}</font> e em '
+        '<font face="Courier">POST /products/batch</font>; na leitura, cada um só aparece quando '
+        'é maior que zero. Vazio, nulo ou 0 significam "não informada". Respeitam a trava de '
+        'campo. <b>A loja avisa em <font face="Courier">warnings</font>, sem recusar,</b> quando '
+        'a medida passa de 300 cm ou é menor que 1 cm — o segundo caso é quase sempre metro '
+        'enviado no lugar de centímetro, e o aviso traz a conta feita. Acima de 1.000 cm, ou '
+        'negativa, a medida é recusada com 422. <b>Nesta versão as medidas são só guardadas:</b> '
+        'a cotação de frete continua usando o peso e as medidas mínimas de postagem, até a '
+        'validação da amostra combinada.', P))
+    add(Paragraph(
+        '<b>Venda sob encomenda.</b> A loja tem uma chave (Painel → Configurações) que muda o '
+        'papel de <font face="Courier">productionDays</font>. Desligada (padrão): produto sem '
+        'saldo fica indisponível, e o prazo de fabricação é somado à entrega sempre. Ligada: '
+        'produto <b>com</b> <font face="Courier">productionDays</font> continua à venda sem '
+        'saldo; se a quantidade do pedido cabe no saldo, sai como pronta entrega, sem o prazo; '
+        'se passa do saldo, o pedido <b>inteiro</b> leva o prazo de fabricação. Consequências '
+        'para o ERP: (1) <font face="Courier">stock</font> precisa ser o saldo de peças '
+        'realmente prontas; (2) pode chegar pedido com quantidade maior que o saldo — a loja '
+        'baixa o estoque até zero, nunca abaixo, e o saldo seguinte continua sendo o que o ERP '
+        'enviar; (3) o pedido informa o prazo que valeu em '
+        '<font face="Courier">productionDays</font>: zero quando saiu do estoque.', P))
     add(Spacer(1, 6))
     add(aviso(
         'MUDOU NA 2.3: weight é número em quilos, e stock aceita fração',
@@ -1322,7 +1349,8 @@ GET /api/v1/products/{id} → { "product": { ..., "lockedFields": ["price"] } }
             ['name / description', 'ERP com sobrescrita', 'A loja costuma preferir o texto de vitrine ao do ERP.'],
             ['weight', 'ERP', 'Número, em quilos. Alimenta o frete; vazio custa dinheiro (seção 4).'],
             ['weightLabel', 'Painel', 'Medida exibida na vitrine. O ERP pode ignorar.'],
-            ['productionDays', 'Painel ou ERP', 'Dias úteis de fabricação, somados ao prazo do frete.'],
+            ['productionDays', 'Painel ou ERP', 'Dias úteis de fabricação. Ver venda sob encomenda (seção 4).'],
+            ['height / width / length', 'ERP', 'Caixa de envio, em centímetros. Travável no painel.'],
             ['image', 'ERP com sobrescrita', 'Endereço público; a loja baixa (4.2.1). Travável no painel.'],
             ['longDescription / tag / highlight', 'Loja', 'Conteúdo de vitrine; o ERP não deve enviar.'],
             ['active', 'ERP com sobrescrita', 'ERP inativa por descontinuação; loja, por curadoria.'],

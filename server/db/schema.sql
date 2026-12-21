@@ -235,6 +235,15 @@ CREATE TABLE IF NOT EXISTS products (
   -- peças vale o MAIOR prazo, não a soma: elas são produzidas em paralelo e
   -- saem juntas, na mesma caixa.
   production_days   INT           NOT NULL DEFAULT 0,
+  -- Medidas da CAIXA DE ENVIO do produto, em centímetros. 0 = não informada.
+  --
+  -- São da embalagem, não da peça: é a caixa que a transportadora mede. Com
+  -- as três em zero a cotação segue como sempre foi, pelas medidas mínimas de
+  -- postagem. Nesta primeira etapa os campos só são guardados e
+  -- devolvidos: a cotação ainda NÃO os usa, e o frete de ninguém muda.
+  height_cm         DECIMAL(7,2)  NOT NULL DEFAULT 0,
+  width_cm          DECIMAL(7,2)  NOT NULL DEFAULT 0,
+  length_cm         DECIMAL(7,2)  NOT NULL DEFAULT 0,
   ingredients       TEXT          NULL,
   highlight         TINYINT(1)    NOT NULL DEFAULT 0,
   active            TINYINT(1)    NOT NULL DEFAULT 1,
@@ -548,6 +557,11 @@ CREATE TABLE IF NOT EXISTS order_items (
   unit_price DECIMAL(10,2) NOT NULL DEFAULT 0,
   discount   DECIMAL(10,2) NOT NULL DEFAULT 0,
   total_price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  -- Quanto este item BAIXOU do estoque. Num pedido sob encomenda é menos que
+  -- `quantity` (pediu 5, havia 3: baixou 3). É o que volta ao estoque se o
+  -- pedido for cancelado — devolver a quantidade inteira criaria peça que
+  -- nunca existiu. NULL = pedido anterior a esta coluna: baixou tudo.
+  stock_taken DECIMAL(10,3) NULL,
   PRIMARY KEY (id),
   KEY idx_item_order (order_id),
   CONSTRAINT fk_item_order FOREIGN KEY (order_id)

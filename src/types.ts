@@ -44,6 +44,13 @@ export interface Product {
    */
   productionDays?: number;
   /**
+   * Medidas da CAIXA DE ENVIO, em centímetros. Ausente = não informada.
+   * São da embalagem, não da peça. A vitrine não mostra; servem à cotação.
+   */
+  height?: number;
+  width?: number;
+  length?: number;
+  /**
    * Fotos extras, além da capa (`image`), na ordem de exibição.
    *
    * A capa NÃO entra aqui: ela é usada sozinha na vitrine, no carrinho e no

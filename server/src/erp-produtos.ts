@@ -52,6 +52,10 @@ const CAMPOS: Record<string, string> = {
   weightLabel: 'weight',
   // Dias úteis de fabricação (0 = pronta entrega). Somado ao prazo do frete.
   productionDays: 'production_days',
+  // Medidas da CAIXA DE ENVIO, em centímetros (0 = não informada).
+  height: 'height_cm',
+  width: 'width_cm',
+  length: 'length_cm',
   tag: 'tag',
   ingredients: 'ingredients',
   highlight: 'highlight',
@@ -106,6 +110,11 @@ interface Convertido {
  * silêncio — peso na unidade errada, saldo arredondado —, e testá-las por
  * dentro é bem mais barato que reproduzi-las por HTTP com banco.
  */
+/** Acima disto a medida é gravada, mas com aviso: quase sempre é cadastro errado. */
+export const DIMENSAO_ALTA_CM = 300;
+/** Acima disto é recusada: dez metros de caixa é unidade trocada, não produto. */
+export const DIMENSAO_MAX_CM = 1000;
+
 export function converter(campo: string, valor: unknown): Convertido {
   const texto = (max: number): Convertido => ({ valor: String(valor ?? '').slice(0, max) });
 
@@ -265,6 +274,53 @@ export function converter(campo: string, valor: unknown): Convertido {
         };
       }
       return { valor: dias };
+    }
+    /*
+     * Medidas da caixa de envio, em CENTÍMETROS, com até 2 casas.
+     *
+     * Vazio, nulo e zero valem "não informada": a cotação segue pelas medidas
+     * mínimas de postagem. Os dois avisos existem porque o erro de unidade é o
+     * mais provável e o mais caro — o ERP guarda em metros e converte antes
+     * de enviar. Esquecer a conversão manda 0.9 no lugar de 90, e a caixa de
+     * quase um metro é cotada como envelope; converter duas vezes manda 9000.
+     * Nenhum dos dois é recusado (caixa de 0,8 cm não existe, mas a loja não
+     * sabe o que o ERP quis dizer): grava e avisa, com a conta feita.
+     */
+    case 'height':
+    case 'width':
+    case 'length': {
+      if (valor === null || valor === undefined || String(valor).trim() === '') {
+        return { valor: 0 };
+      }
+      const n = Number(String(valor).trim().replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0) {
+        return {
+          valor: null,
+          erro: `${campo} precisa ser um número de centímetros maior ou igual a zero`,
+        };
+      }
+      if (n > DIMENSAO_MAX_CM) {
+        return {
+          valor: null,
+          erro: `${campo} ${n} passa do limite de ${DIMENSAO_MAX_CM} cm. A unidade esperada é CENTÍMETRO.`,
+        };
+      }
+      const cm = Math.round(n * 100) / 100;
+      if (cm > DIMENSAO_ALTA_CM) {
+        return {
+          valor: cm,
+          aviso: `${campo} ${cm} cm é uma medida alta (${(cm / 100).toFixed(2)} m). A unidade `
+            + 'esperada é CENTÍMETRO, e a medida é a da caixa de envio — confira o cadastro.',
+        };
+      }
+      if (cm > 0 && cm < 1) {
+        return {
+          valor: cm,
+          aviso: `${campo} ${cm} cm é menos de 1 centímetro. A unidade esperada é CENTÍMETRO — `
+            + `se o ERP guarda em metros, o valor certo seria ${Math.round(cm * 10000) / 100}.`,
+        };
+      }
+      return { valor: cm };
     }
     case 'highlight':
     case 'active':
@@ -542,7 +598,8 @@ export function colunaDoCampo(campo: string): string {
 }
 
 const CAMPOS_NUMERICOS = new Set([
-  'price', 'oldPrice', 'stock', 'weight', 'productionDays', 'highlight', 'active',
+  'price', 'oldPrice', 'stock', 'weight', 'productionDays', 'height', 'width', 'length',
+  'highlight', 'active',
 ]);
 
 /**

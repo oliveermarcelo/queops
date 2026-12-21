@@ -12,7 +12,9 @@
 
 import { placeholders, q, type Q } from './db.ts';
 import { brl, round2 } from './http.ts';
-import { diasDeFabricacao, fabricacaoDoCarrinho } from './fabricacao.ts';
+import {
+  ENCOMENDA_MAX_POR_ITEM, fabricacaoDoCarrinho, fabricacaoDoItem, podeEncomendar,
+} from './fabricacao.ts';
 import { getSettings, getShipping, type ShippingConfig } from './store.ts';
 
 /** Normaliza um CEP para 8 dígitos ou devolve '' se não for válido. */
@@ -273,6 +275,8 @@ export interface QuoteItem {
   image: string;
   /** Dias úteis de fabricação desta peça. 0 = pronta entrega. */
   productionDays: number;
+  /** Passou do saldo de uma peça fabricada: o pedido é sob encomenda. */
+  madeToOrder?: boolean;
 }
 
 /**
@@ -764,6 +768,8 @@ export async function quoteCart(
   const items: QuoteItem[] = [];
   const issues: string[] = [];
   let subtotal = 0;
+  // Venda sob encomenda: lida uma vez, vale para a cotação inteira.
+  const encomenda = (await getSettings(exec)).madeToOrder === true;
 
   for (const [id, qtyWanted] of wanted) {
     const p = found.get(id);
@@ -772,14 +778,26 @@ export async function quoteCart(
       continue;
     }
     const stock = Number(p.stock) || 0;
-    if (stock <= 0) {
-      issues.push(`“${p.name}” está sem estoque e foi removido da sacola.`);
-      continue;
-    }
+    /*
+     * Peça que a loja fabrica, com a venda sob encomenda ligada: falta de
+     * saldo não tira da sacola nem corta a quantidade — vira prazo.
+     */
+    const sobEncomenda = podeEncomendar(p, encomenda);
     let qty = qtyWanted;
-    if (qty > stock) {
-      issues.push(`“${p.name}”: só temos ${stock} em estoque, ajustamos a quantidade.`);
-      qty = stock;
+    if (sobEncomenda) {
+      if (qty > ENCOMENDA_MAX_POR_ITEM && qty > stock) {
+        qty = Math.max(ENCOMENDA_MAX_POR_ITEM, Math.floor(stock));
+        issues.push(`“${p.name}”: ajustamos para ${qty} unidades. Para quantidades maiores, fale com a gente.`);
+      }
+    } else {
+      if (stock <= 0) {
+        issues.push(`“${p.name}” está sem estoque e foi removido da sacola.`);
+        continue;
+      }
+      if (qty > stock) {
+        issues.push(`“${p.name}”: só temos ${stock} em estoque, ajustamos a quantidade.`);
+        qty = stock;
+      }
     }
     const unit = Number(p.price) || 0;
     subtotal += unit * qty;
@@ -798,7 +816,8 @@ export async function quoteCart(
       unitPrice: unit,
       lineTotal: round2(unit * qty),
       image: String(p.image ?? ''),
-      productionDays: diasDeFabricacao(p),
+      productionDays: fabricacaoDoItem(p, qty, encomenda),
+      madeToOrder: sobEncomenda && qty > stock,
     });
   }
 

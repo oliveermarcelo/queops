@@ -389,6 +389,20 @@ publicRoutes.post('/orders', h(async (req, res) => {
       if (quote.items.length === 0) {
         throw new EmptyCart();
       }
+      /*
+       * O prazo que o cliente leu ainda vale?
+       *
+       * Com venda sob encomenda, o saldo pode acabar entre a tela de checkout
+       * e o clique em "finalizar": o pedido que era pronta entrega passa a
+       * levar 20 dias de fabricação. Gravar assim mesmo seria cobrar por um
+       * prazo que a pessoa não viu. O checkout manda o prazo que mostrou; se o
+       * de agora for maior, o pedido é recusado e a tela refaz a cotação.
+       * Tela antiga, que não manda o campo, segue como sempre.
+       */
+      if (b.productionDays !== undefined && b.productionDays !== null) {
+        const visto = Math.max(0, Math.trunc(Number(b.productionDays) || 0));
+        if (quote.productionDays > visto) throw new PrazoMudou(quote.productionDays);
+      }
 
       /*
        * Vínculo com o cliente.
@@ -467,8 +481,8 @@ publicRoutes.post('/orders', h(async (req, res) => {
       for (const it of quote.items) {
         await tx.run(
           `INSERT INTO order_items
-             (order_id, product_id, sku, name, quantity, unit_price, discount, total_price)
-           VALUES (?,?,?,?,?,?,?,?)`,
+             (order_id, product_id, sku, name, quantity, unit_price, discount, total_price, stock_taken)
+           VALUES (?,?,?,?,?,?,?,?,?)`,
           [
             id, it.productId,
             /*
@@ -486,15 +500,40 @@ publicRoutes.post('/orders', h(async (req, res) => {
             // linha. Zero explícito diz isso ao ERP, em vez de omitir.
             0,
             it.lineTotal,
+            // Sob encomenda baixa só o que havia; o resto vai ser fabricado.
+            it.madeToOrder === true ? 0 : it.quantity,
           ],
         );
-        // Baixa de estoque com trava no próprio UPDATE: nunca fica negativo,
-        // mesmo com dois pedidos simultâneos do último item.
-        const affected = await tx.run(
-          'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
-          [it.quantity, it.productId, it.quantity],
-        );
-        if (affected === 0) throw new Error('Estoque insuficiente para ' + it.name);
+        const itemId = tx.lastId();
+
+        if (it.madeToOrder === true) {
+          /*
+           * Pedido sob encomenda: baixa o que houver de saldo e para no zero.
+           *
+           * A linha é travada antes (FOR UPDATE) para a conta ser feita sobre
+           * o saldo de verdade. Se, entre a cotação e agora, outro pedido
+           * mudou o saldo, não importa: este já tinha o prazo de fabricação
+           * prometido, e baixar menos ou mais peças prontas não muda o prazo.
+           */
+          const linha = await tx.one('SELECT stock FROM products WHERE id = ? FOR UPDATE', [it.productId]);
+          const saldo = Math.max(0, Number(linha?.stock) || 0);
+          const baixa = Math.min(saldo, it.quantity);
+          if (baixa > 0) {
+            await tx.run('UPDATE products SET stock = stock - ? WHERE id = ?', [baixa, it.productId]);
+          }
+          await tx.run('UPDATE order_items SET stock_taken = ? WHERE id = ?', [baixa, itemId]);
+        } else {
+          // Baixa de estoque com trava no próprio UPDATE: nunca fica negativo,
+          // mesmo com dois pedidos simultâneos do último item. Vale também
+          // para a peça fabricada que foi cotada como pronta entrega: se o
+          // saldo sumiu neste meio-tempo, o pedido falha e a tela cota de novo
+          // — agora com o prazo de fabricação à vista.
+          const affected = await tx.run(
+            'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+            [it.quantity, it.productId, it.quantity],
+          );
+          if (affected === 0) throw new Error('Estoque insuficiente para ' + it.name);
+        }
       }
 
       if (quote.couponCode !== null) {
@@ -531,6 +570,14 @@ publicRoutes.post('/orders', h(async (req, res) => {
   } catch (e) {
     if (e instanceof EmptyCart) {
       fail('A sua sacola está vazia ou os itens não estão mais disponíveis.', 422, 'empty_cart');
+    }
+    if (e instanceof PrazoMudou) {
+      fail(
+        'O estoque de uma das peças acabou de mudar: agora o pedido é feito sob encomenda, com até '
+        + `${e.dias} ${e.dias === 1 ? 'dia útil' : 'dias úteis'} de fabricação. `
+        + 'Confira o novo prazo de entrega e finalize de novo.',
+        409, 'production_changed',
+      );
     }
     console.error('[queops] falha ao gravar pedido:', e);
     fail('Não foi possível concluir o pedido. Confira o estoque e tente de novo.', 409, 'order_failed');
@@ -742,6 +789,12 @@ const PIX_EXPIRA_MINUTOS = 30;
 
 /** Sacola vazia: sinaliza 422 em vez do 409 genérico de falha de pedido. */
 class EmptyCart extends Error {}
+
+/** O prazo de fabricação cresceu entre o que o checkout mostrou e a gravação. */
+class PrazoMudou extends Error {
+  dias: number;
+  constructor(dias: number) { super('prazo de fabricação mudou'); this.dias = dias; }
+}
 
 // POST /api/carts/abandoned — registra a sacola para recuperação
 publicRoutes.post('/carts/abandoned', h(async (req, res) => {

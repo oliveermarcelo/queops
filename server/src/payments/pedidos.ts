@@ -50,7 +50,9 @@ async function devolverEstoque(tx: Q, orderId: string): Promise<boolean> {
   if (marcou === 0) return false;
 
   const itens = await tx.all(
-    'SELECT product_id, quantity FROM order_items WHERE order_id = ?',
+    // `stock_taken` é o que o item de fato baixou; pedido antigo não tem, e
+    // baixou a quantidade inteira.
+    'SELECT product_id, COALESCE(stock_taken, quantity) AS quantity FROM order_items WHERE order_id = ?',
     [orderId],
   );
   for (const item of itens) {

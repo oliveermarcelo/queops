@@ -50,6 +50,9 @@ export const CAMPOS_DO_ERP: { campo: keyof Product & string; rotulo: string }[] 
   { campo: 'weight', rotulo: 'Peso' },
   { campo: 'weightLabel', rotulo: 'Medida/formato' },
   { campo: 'productionDays', rotulo: 'Prazo de fabricação' },
+  { campo: 'height', rotulo: 'Caixa: altura' },
+  { campo: 'width', rotulo: 'Caixa: largura' },
+  { campo: 'length', rotulo: 'Caixa: comprimento' },
   { campo: 'description', rotulo: 'Descrição curta' },
   { campo: 'longDescription', rotulo: 'Descrição completa' },
   { campo: 'ingredients', rotulo: 'Composição' },
@@ -63,7 +66,8 @@ const ROTULO = new Map<string, string>(CAMPOS_DO_ERP.map((c) => [c.campo, c.rotu
 export const rotuloDoCampo = (campo: string): string => ROTULO.get(campo) ?? campo;
 
 const NUMERICOS = new Set([
-  'price', 'oldPrice', 'stock', 'weight', 'productionDays', 'highlight', 'active',
+  'price', 'oldPrice', 'stock', 'weight', 'productionDays', 'height', 'width', 'length',
+  'highlight', 'active',
 ]);
 
 /**

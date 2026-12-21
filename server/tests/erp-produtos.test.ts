@@ -146,3 +146,38 @@ test('productionDays negativo, texto ou absurdo é erro', () => {
 test('productionDays pode ser travado pelo painel, como preço e estoque', () => {
   assert.equal(serializarTravas(['productionDays', 'price']), 'price,productionDays');
 });
+
+/**
+ * Medidas da caixa de envio. O ERP guarda em metros e converte antes de
+ * enviar: o erro provável é de unidade, e os avisos existem para ele.
+ */
+test('dimensões: centímetros, com decimais, e zero quando não informadas', () => {
+  for (const campo of ['height', 'width', 'length']) {
+    assert.equal(converter(campo, 90).valor, 90);
+    assert.equal(converter(campo, '47,5').valor, 47.5);
+    assert.equal(converter(campo, 11.126).valor, 11.13, 'duas casas');
+    assert.equal(converter(campo, null).valor, 0);
+    assert.equal(converter(campo, '').valor, 0);
+    assert.equal(converter(campo, 0).valor, 0);
+    assert.equal(converter(campo, 90).aviso, undefined);
+  }
+});
+
+test('dimensões: medida alta ou minúscula grava, mas avisa', () => {
+  const alta = converter('length', 310);
+  assert.equal(alta.valor, 310);
+  assert.match(String(alta.aviso), /3\.10 m/);
+  assert.equal(converter('length', 300).aviso, undefined, '300 cm ainda não avisa');
+
+  const metros = converter('height', 0.9);
+  assert.equal(metros.valor, 0.9);
+  assert.match(String(metros.aviso), /metros/);
+  assert.match(String(metros.aviso), /90/, 'o aviso traz a conta feita');
+});
+
+test('dimensões: negativo, texto e absurdo são recusados', () => {
+  assert.equal(converter('width', -1).valor, null);
+  assert.equal(converter('width', 'grande').valor, null);
+  assert.equal(converter('width', 9000).valor, null, 'dez metros é unidade trocada');
+  assert.match(String(converter('width', 9000).erro), /CENTÍMETRO/);
+});

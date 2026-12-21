@@ -22,7 +22,7 @@ import {
   produtosSemCategoria, reaplicarCodigo, registrarCodigoOrfao,
 } from '../erp-categorias.ts';
 import {
-  CAMPOS_TRAVAVEIS, colunaDoCampo, destravarCampos, destravarEmMassa, travarCamposEditados, travarEmMassa,
+  CAMPOS_TRAVAVEIS, colunaDoCampo, destravarCampos, destravarEmMassa, DIMENSAO_MAX_CM, travarCamposEditados, travarEmMassa,
 } from '../erp-produtos.ts';
 import { diasDeFabricacao } from '../fabricacao.ts';
 import {
@@ -524,6 +524,13 @@ adminRoutes.post('/erp-categories/espelhar', h(async (req, res) => {
   jsonOk(res, { ok: true, ...r });
 }));
 
+/** Medida em cm vinda do painel: entre 0 e o limite, 2 casas; ausente mantém a atual. */
+function medidaDoCorpo(b: Record<string, unknown>, campo: string, atual: unknown): number {
+  const bruto = b[campo] === undefined ? Number(atual ?? 0) : bodyFloat(b, campo, 0);
+  if (!Number.isFinite(bruto) || bruto <= 0) return 0;
+  return Math.min(DIMENSAO_MAX_CM, Math.round(bruto * 100) / 100);
+}
+
 // POST /api/admin/products — cria ou atualiza
 adminRoutes.post('/products', h(async (req, res) => {
   await requireAdmin(req);
@@ -569,14 +576,16 @@ adminRoutes.post('/products', h(async (req, res) => {
     `INSERT INTO products (
         id, sku, name, category, subcategory, category_label, description, long_description,
         price, old_price, stock, image, tag, weight_kg, weight, production_days,
+        height_cm, width_cm, length_cm,
         ingredients, highlight, active
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON DUPLICATE KEY UPDATE
         sku=VALUES(sku), name=VALUES(name), category=VALUES(category), subcategory=VALUES(subcategory),
         category_label=VALUES(category_label), description=VALUES(description),
         long_description=VALUES(long_description), price=VALUES(price), old_price=VALUES(old_price),
         stock=VALUES(stock), image=VALUES(image), tag=VALUES(tag), weight_kg=VALUES(weight_kg),
         weight=VALUES(weight), production_days=VALUES(production_days),
+        height_cm=VALUES(height_cm), width_cm=VALUES(width_cm), length_cm=VALUES(length_cm),
         ingredients=VALUES(ingredients), highlight=VALUES(highlight), active=VALUES(active)`,
     [
       id,
@@ -605,6 +614,11 @@ adminRoutes.post('/products', h(async (req, res) => {
       b.productionDays === undefined
         ? diasDeFabricacao(atual ?? undefined)
         : diasDeFabricacao({ production_days: Math.ceil(bodyFloat(b, 'productionDays', 0)) }),
+      // Caixa de envio, em cm. Mesma regra do prazo: tela antiga, que não
+      // conhece o campo, não zera a medida que o ERP mandou.
+      medidaDoCorpo(b, 'height', atual?.height_cm),
+      medidaDoCorpo(b, 'width', atual?.width_cm),
+      medidaDoCorpo(b, 'length', atual?.length_cm),
       bodyStr(b, 'ingredients', '', 2000),
       bodyBool(b, 'highlight') ? 1 : 0,
       // Sem `active` no corpo, mantém o estado atual: salvar uma edição de

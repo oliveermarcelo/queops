@@ -9,7 +9,7 @@ import { motion } from 'motion/react';
 import { CartItem } from '../types';
 import { safeImageSrc } from '../utils/safeUrl';
 import { brl } from '../utils/currency';
-import { diasDeFabricacao, diasUteis } from '../utils/prazo';
+import { diasUteis, fabricacaoPara } from '../utils/prazo';
 import { useCatalog } from '../catalog/CatalogContext';
 import ModalShell from './ModalShell';
 
@@ -26,6 +26,8 @@ export default function CartDrawer({
   isOpen, onClose, cartItems, onUpdateQty, onRemoveItem, onProceedToCheckout,
 }: CartDrawerProps) {
   const { settings } = useCatalog();
+  // Venda sob encomenda: o prazo só vale quando a quantidade passa do saldo.
+  const encomenda = settings?.madeToOrder === true;
 
   if (!isOpen) return null;
 
@@ -70,7 +72,7 @@ export default function CartDrawer({
 
   // Prazo de fabricação da sacola: o da peça mais demorada.
   const fabricacao = cartItems.reduce(
-    (maior, item) => Math.max(maior, diasDeFabricacao(item.product)), 0,
+    (maior, item) => Math.max(maior, fabricacaoPara(item.product, item.quantity, encomenda)), 0,
   );
 
   return (
@@ -186,10 +188,10 @@ export default function CartDrawer({
                             <span className="text-[9px] font-bold text-primary-blue uppercase tracking-widest block">{item.product.categoryLabel}</span>
                             <h4 className="text-sm font-bold text-gray-800 leading-snug line-clamp-2">{item.product.name}</h4>
                             {/* Qual peça da sacola é a que estica o prazo. */}
-                            {diasDeFabricacao(item.product) > 0 && (
+                            {fabricacaoPara(item.product, item.quantity, encomenda) > 0 && (
                               <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
                                 <Hammer size={10} aria-hidden="true" />
-                                Fabricação: até {diasUteis(diasDeFabricacao(item.product))}
+                                Fabricação: até {diasUteis(fabricacaoPara(item.product, item.quantity, encomenda))}
                               </span>
                             )}
                           </div>

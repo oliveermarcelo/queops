@@ -414,3 +414,77 @@ test('dados da transportadora não carregam a fabricação', () => {
   assert.equal(t.minDays, 7);
   assert.equal(t.maxDays, 7, 'shippingMaxDays é o prazo da transportadora, sem fabricação');
 });
+
+/**
+ * VENDA SOB ENCOMENDA.
+ *
+ * A regra veio da lojista: havendo saldo, a peça sai na hora; passando do
+ * saldo, o produto continua à venda e o pedido INTEIRO leva o prazo de
+ * fabricação. Só vale para produto com prazo cadastrado e com a chave ligada.
+ */
+function bancoComEncomenda(produtos: Row[]): Q {
+  return {
+    ...bancoCom(produtos),
+    one: async (_sql: string, params: unknown[] = []) =>
+      params[0] === 'settings' ? { config_val: JSON.stringify({ madeToOrder: true }) } : null,
+  };
+}
+
+const CONJUNTO = { id: 'conjunto', name: 'Conjunto Pirâmide + Suporte', price: 900, active: 1, production_days: 20 };
+const CRISTAL = { id: 'cristal', name: 'Cristal', price: 50, active: 1, production_days: 0 };
+
+test('sob encomenda: com saldo sai na hora, sem prazo de fabricação', async () => {
+  const banco = bancoComEncomenda([{ ...CONJUNTO, stock: 3 }]);
+  for (const quantidade of [1, 2, 3]) {
+    const c = await quoteCart([{ productId: 'conjunto', quantity: quantidade }], '', '01310-100', '', 'card', banco, FRETE_FIXO);
+    assert.equal(c.productionDays, 0, `${quantidade} de 3 em estoque é pronta entrega`);
+    assert.equal(c.totalDays, 3);
+    assert.equal(c.items[0].madeToOrder, false);
+  }
+});
+
+test('sob encomenda: passou do saldo, o pedido inteiro leva o prazo', async () => {
+  const banco = bancoComEncomenda([{ ...CONJUNTO, stock: 3 }]);
+  const c = await quoteCart([{ productId: 'conjunto', quantity: 5 }], '', '01310-100', '', 'card', banco, FRETE_FIXO);
+  assert.equal(c.items[0].quantity, 5, 'a quantidade NÃO é cortada para o saldo');
+  assert.equal(c.items[0].madeToOrder, true);
+  assert.equal(c.productionDays, 20);
+  assert.equal(c.totalDays, 23);
+  assert.deepEqual(c.issues, [], 'nada de "ajustamos a quantidade"');
+});
+
+test('sob encomenda: sem saldo o produto continua à venda', async () => {
+  const banco = bancoComEncomenda([{ ...CONJUNTO, stock: 0 }, { ...CRISTAL, stock: 0 }]);
+  const c = await quoteCart(
+    [{ productId: 'conjunto', quantity: 1 }, { productId: 'cristal', quantity: 1 }],
+    '', '01310-100', '', 'card', banco, FRETE_FIXO,
+  );
+  assert.deepEqual(c.items.map((i) => i.productId), ['conjunto'], 'o cristal não é fabricado: sem saldo, sai');
+  assert.equal(c.productionDays, 20);
+  assert.equal(c.issues.length, 1);
+});
+
+test('sob encomenda: peça sem prazo de fabricação segue a regra de sempre', async () => {
+  const banco = bancoComEncomenda([{ ...CRISTAL, stock: 2 }]);
+  const c = await quoteCart([{ productId: 'cristal', quantity: 5 }], '', '01310-100', '', 'card', banco, FRETE_FIXO);
+  assert.equal(c.items[0].quantity, 2, 'cortada para o saldo');
+  assert.equal(c.productionDays, 0);
+});
+
+test('sob encomenda: quantidade absurda é limitada', async () => {
+  const banco = bancoComEncomenda([{ ...CONJUNTO, stock: 0 }]);
+  const c = await quoteCart([{ productId: 'conjunto', quantity: 500 }], '', '01310-100', '', 'card', banco, FRETE_FIXO);
+  assert.equal(c.items[0].quantity, 20);
+  assert.equal(c.issues.length, 1);
+});
+
+test('chave desligada: nada muda — sem saldo não vende e o prazo soma sempre', async () => {
+  const banco = bancoCom([{ ...CONJUNTO, stock: 3 }, { ...CONJUNTO, id: 'zerado', stock: 0 }]);
+  const c = await quoteCart(
+    [{ productId: 'conjunto', quantity: 5 }, { productId: 'zerado', quantity: 1 }],
+    '', '01310-100', '', 'card', banco, FRETE_FIXO,
+  );
+  assert.equal(c.items.length, 1);
+  assert.equal(c.items[0].quantity, 3, 'cortada para o saldo, como sempre foi');
+  assert.equal(c.productionDays, 20, 'com saldo e chave desligada, o prazo continua somado');
+});

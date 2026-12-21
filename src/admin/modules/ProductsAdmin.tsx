@@ -910,6 +910,38 @@ function ProductEditor({ initial, menu, onCancel, onSave, onLiberarTravas, onTra
           )}
 
           {/*
+            Caixa de envio. Três campos numa linha, também no celular: são
+            números curtos, e lado a lado a pessoa lê "A × L × C" de uma vez.
+          */}
+          <fieldset id="product-box" className="space-y-2">
+            <legend className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+              Caixa de envio (cm)
+            </legend>
+            <div className="grid grid-cols-3 gap-3">
+              {([['height', 'Altura'], ['width', 'Largura'], ['length', 'Compr.']] as const).map(([campo, rotulo]) => (
+                <Field key={campo} label={rotulo} extra={cadeado(campo)}>
+                  <input
+                    id={`product-${campo}`}
+                    type="number" step="0.01" min="0" max="1000" inputMode="decimal"
+                    value={p[campo] ?? 0}
+                    onChange={(e) => set({ [campo]: Math.max(0, parseFloat(e.target.value) || 0) })}
+                    className={inputCls}
+                  />
+                </Field>
+              ))}
+            </div>
+            <p className="text-[11px] text-gray-500">
+              Medidas da <b>embalagem</b>, não da peça: é a caixa que a transportadora mede.
+              Deixe em zero se não souber — a cotação usa as medidas mínimas de postagem.
+              {Math.max(p.height ?? 0, p.width ?? 0, p.length ?? 0) > 100 && (
+                <span className="block mt-1 text-amber-700 font-semibold">
+                  Um lado passa de 100 cm: os Correios não aceitam, e a caixa só vai por transportadora.
+                </span>
+              )}
+            </p>
+          </fieldset>
+
+          {/*
             Prazo de fabricação.
 
             A transportadora conta o prazo a partir da postagem; ela não sabe
