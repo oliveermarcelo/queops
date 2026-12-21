@@ -1216,13 +1216,25 @@ function fabricacaoDoCarrinho(dias) {
   for (const d of dias) if (d > maior) maior = d;
   return maior;
 }
-var FABRICACAO_MAX_DIAS;
+function podeEncomendar(linha, encomenda) {
+  return encomenda && diasDeFabricacao(linha) > 0;
+}
+function fabricacaoDoItem(linha, quantidade, encomenda) {
+  const dias = diasDeFabricacao(linha);
+  if (dias === 0 || !encomenda) return dias;
+  const saldo = Number(linha?.stock) || 0;
+  return quantidade > saldo ? dias : 0;
+}
+var FABRICACAO_MAX_DIAS, ENCOMENDA_MAX_POR_ITEM;
 var init_fabricacao = __esm({
   "server/src/fabricacao.ts"() {
     "use strict";
     FABRICACAO_MAX_DIAS = 365;
     __name(diasDeFabricacao, "diasDeFabricacao");
     __name(fabricacaoDoCarrinho, "fabricacaoDoCarrinho");
+    __name(podeEncomendar, "podeEncomendar");
+    __name(fabricacaoDoItem, "fabricacaoDoItem");
+    ENCOMENDA_MAX_POR_ITEM = 20;
   }
 });
 
@@ -1882,7 +1894,9 @@ async function publicSettings(exec = q) {
      * cliente veria a loja piscar antes do aviso.
      */
     storeClosed: s.storeClosed === true,
-    closedMessage: String(s.closedMessage ?? "")
+    closedMessage: String(s.closedMessage ?? ""),
+    // A vitrine precisa saber para não dizer "indisponível" de peça que vende.
+    madeToOrder: s.madeToOrder === true
   };
 }
 function productRowToApi(r, codigos, galeria) {
@@ -1936,6 +1950,10 @@ function productRowToApi(r, codigos, galeria) {
   if (r.highlight) out.highlight = true;
   const fabricacao = diasDeFabricacao(r);
   if (fabricacao > 0) out.productionDays = fabricacao;
+  for (const [campo, coluna] of [["height", "height_cm"], ["width", "width_cm"], ["length", "length_cm"]]) {
+    const cm = Number(r[coluna]) || 0;
+    if (cm > 0) out[campo] = cm;
+  }
   const travados = String(r.locked_fields ?? "").split(",").filter((x) => x !== "");
   if (travados.length > 0) out.lockedFields = travados;
   if (codigos !== void 0) {
@@ -2451,7 +2469,14 @@ var init_store = __esm({
        * uma atualização.
        */
       storeClosed: false,
-      closedMessage: ""
+      closedMessage: "",
+      /*
+       * Venda sob encomenda: produto com prazo de fabricação continua à venda sem
+       * saldo. Padrão DESLIGADA — uma atualização não pode fazer a loja começar a
+       * aceitar pedido de peça que não está pronta. Quem liga é a lojista, no dia
+       * em que o saldo do ERP passar a ser o de peças realmente prontas.
+       */
+      madeToOrder: false
     };
     DEFAULT_SHIPPING = {
       defaultPrice: 24.9,
@@ -5158,6 +5183,7 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
   const items = [];
   const issues = [];
   let subtotal = 0;
+  const encomenda = (await getSettings(exec)).madeToOrder === true;
   for (const [id, qtyWanted] of wanted) {
     const p = found.get(id);
     if (!p) {
@@ -5165,14 +5191,22 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
       continue;
     }
     const stock = Number(p.stock) || 0;
-    if (stock <= 0) {
-      issues.push(`\u201C${p.name}\u201D est\xE1 sem estoque e foi removido da sacola.`);
-      continue;
-    }
+    const sobEncomenda = podeEncomendar(p, encomenda);
     let qty = qtyWanted;
-    if (qty > stock) {
-      issues.push(`\u201C${p.name}\u201D: s\xF3 temos ${stock} em estoque, ajustamos a quantidade.`);
-      qty = stock;
+    if (sobEncomenda) {
+      if (qty > ENCOMENDA_MAX_POR_ITEM && qty > stock) {
+        qty = Math.max(ENCOMENDA_MAX_POR_ITEM, Math.floor(stock));
+        issues.push(`\u201C${p.name}\u201D: ajustamos para ${qty} unidades. Para quantidades maiores, fale com a gente.`);
+      }
+    } else {
+      if (stock <= 0) {
+        issues.push(`\u201C${p.name}\u201D est\xE1 sem estoque e foi removido da sacola.`);
+        continue;
+      }
+      if (qty > stock) {
+        issues.push(`\u201C${p.name}\u201D: s\xF3 temos ${stock} em estoque, ajustamos a quantidade.`);
+        qty = stock;
+      }
     }
     const unit = Number(p.price) || 0;
     subtotal += unit * qty;
@@ -5191,7 +5225,8 @@ async function quoteCart(rawItems, ufIn, cep, couponCode, payment, exec = q, opc
       unitPrice: unit,
       lineTotal: round2(unit * qty),
       image: String(p.image ?? ""),
-      productionDays: diasDeFabricacao(p)
+      productionDays: fabricacaoDoItem(p, qty, encomenda),
+      madeToOrder: sobEncomenda && qty > stock
     });
   }
   subtotal = round2(subtotal);
@@ -5293,6 +5328,10 @@ var CAMPOS = {
   weightLabel: "weight",
   // Dias úteis de fabricação (0 = pronta entrega). Somado ao prazo do frete.
   productionDays: "production_days",
+  // Medidas da CAIXA DE ENVIO, em centímetros (0 = não informada).
+  height: "height_cm",
+  width: "width_cm",
+  length: "length_cm",
   tag: "tag",
   ingredients: "ingredients",
   highlight: "highlight",
@@ -5308,6 +5347,8 @@ function serializarTravas(campos) {
   return [...new Set([...campos].filter((c) => c in CAMPOS))].sort().join(",").slice(0, 255);
 }
 __name(serializarTravas, "serializarTravas");
+var DIMENSAO_ALTA_CM = 300;
+var DIMENSAO_MAX_CM = 1e3;
 function converter(campo, valor2) {
   const texto2 = /* @__PURE__ */ __name((max) => ({ valor: String(valor2 ?? "").slice(0, max) }), "texto");
   switch (campo) {
@@ -5448,6 +5489,51 @@ function converter(campo, valor2) {
         };
       }
       return { valor: dias };
+    }
+    /*
+     * Medidas da caixa de envio, em CENTÍMETROS, com até 2 casas.
+     *
+     * Vazio, nulo e zero valem "não informada": a cotação segue pelas medidas
+     * mínimas de postagem. Os dois avisos existem porque o erro de unidade é o
+     * mais provável e o mais caro — o ERP guarda em metros e converte antes
+     * de enviar. Esquecer a conversão manda 0.9 no lugar de 90, e a caixa de
+     * quase um metro é cotada como envelope; converter duas vezes manda 9000.
+     * Nenhum dos dois é recusado (caixa de 0,8 cm não existe, mas a loja não
+     * sabe o que o ERP quis dizer): grava e avisa, com a conta feita.
+     */
+    case "height":
+    case "width":
+    case "length": {
+      if (valor2 === null || valor2 === void 0 || String(valor2).trim() === "") {
+        return { valor: 0 };
+      }
+      const n = Number(String(valor2).trim().replace(",", "."));
+      if (!Number.isFinite(n) || n < 0) {
+        return {
+          valor: null,
+          erro: `${campo} precisa ser um n\xFAmero de cent\xEDmetros maior ou igual a zero`
+        };
+      }
+      if (n > DIMENSAO_MAX_CM) {
+        return {
+          valor: null,
+          erro: `${campo} ${n} passa do limite de ${DIMENSAO_MAX_CM} cm. A unidade esperada \xE9 CENT\xCDMETRO.`
+        };
+      }
+      const cm = Math.round(n * 100) / 100;
+      if (cm > DIMENSAO_ALTA_CM) {
+        return {
+          valor: cm,
+          aviso: `${campo} ${cm} cm \xE9 uma medida alta (${(cm / 100).toFixed(2)} m). A unidade esperada \xE9 CENT\xCDMETRO, e a medida \xE9 a da caixa de envio \u2014 confira o cadastro.`
+        };
+      }
+      if (cm > 0 && cm < 1) {
+        return {
+          valor: cm,
+          aviso: `${campo} ${cm} cm \xE9 menos de 1 cent\xEDmetro. A unidade esperada \xE9 CENT\xCDMETRO \u2014 se o ERP guarda em metros, o valor certo seria ${Math.round(cm * 1e4) / 100}.`
+        };
+      }
+      return { valor: cm };
     }
     case "highlight":
     case "active":
@@ -5621,6 +5707,9 @@ var CAMPOS_NUMERICOS = /* @__PURE__ */ new Set([
   "stock",
   "weight",
   "productionDays",
+  "height",
+  "width",
+  "length",
   "highlight",
   "active"
 ]);
@@ -6342,6 +6431,12 @@ adminRoutes.post("/erp-categories/espelhar", h(async (req, res) => {
   const r = await espelharArvoreDoErp();
   jsonOk(res, { ok: true, ...r });
 }));
+function medidaDoCorpo(b, campo, atual) {
+  const bruto = b[campo] === void 0 ? Number(atual ?? 0) : bodyFloat(b, campo, 0);
+  if (!Number.isFinite(bruto) || bruto <= 0) return 0;
+  return Math.min(DIMENSAO_MAX_CM, Math.round(bruto * 100) / 100);
+}
+__name(medidaDoCorpo, "medidaDoCorpo");
 adminRoutes.post("/products", h(async (req, res) => {
   await requireAdmin(req);
   const b = body(req);
@@ -6363,14 +6458,16 @@ adminRoutes.post("/products", h(async (req, res) => {
     `INSERT INTO products (
         id, sku, name, category, subcategory, category_label, description, long_description,
         price, old_price, stock, image, tag, weight_kg, weight, production_days,
+        height_cm, width_cm, length_cm,
         ingredients, highlight, active
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON DUPLICATE KEY UPDATE
         sku=VALUES(sku), name=VALUES(name), category=VALUES(category), subcategory=VALUES(subcategory),
         category_label=VALUES(category_label), description=VALUES(description),
         long_description=VALUES(long_description), price=VALUES(price), old_price=VALUES(old_price),
         stock=VALUES(stock), image=VALUES(image), tag=VALUES(tag), weight_kg=VALUES(weight_kg),
         weight=VALUES(weight), production_days=VALUES(production_days),
+        height_cm=VALUES(height_cm), width_cm=VALUES(width_cm), length_cm=VALUES(length_cm),
         ingredients=VALUES(ingredients), highlight=VALUES(highlight), active=VALUES(active)`,
     [
       id,
@@ -6397,6 +6494,11 @@ adminRoutes.post("/products", h(async (req, res) => {
        * produto sem conhecer o campo — e não pode zerar o prazo por isso.
        */
       b.productionDays === void 0 ? diasDeFabricacao(atual ?? void 0) : diasDeFabricacao({ production_days: Math.ceil(bodyFloat(b, "productionDays", 0)) }),
+      // Caixa de envio, em cm. Mesma regra do prazo: tela antiga, que não
+      // conhece o campo, não zera a medida que o ERP mandou.
+      medidaDoCorpo(b, "height", atual?.height_cm),
+      medidaDoCorpo(b, "width", atual?.width_cm),
+      medidaDoCorpo(b, "length", atual?.length_cm),
       bodyStr(b, "ingredients", "", 2e3),
       bodyBool(b, "highlight") ? 1 : 0,
       // Sem `active` no corpo, mantém o estado atual: salvar uma edição de
@@ -7396,7 +7498,9 @@ async function devolverEstoque(tx, orderId) {
   );
   if (marcou === 0) return false;
   const itens = await tx.all(
-    "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
+    // `stock_taken` é o que o item de fato baixou; pedido antigo não tem, e
+    // baixou a quantidade inteira.
+    "SELECT product_id, COALESCE(stock_taken, quantity) AS quantity FROM order_items WHERE order_id = ?",
     [orderId]
   );
   for (const item of itens) {
@@ -7716,6 +7820,10 @@ publicRoutes.post("/orders", h(async (req, res) => {
       if (quote2.items.length === 0) {
         throw new EmptyCart();
       }
+      if (b.productionDays !== void 0 && b.productionDays !== null) {
+        const visto = Math.max(0, Math.trunc(Number(b.productionDays) || 0));
+        if (quote2.productionDays > visto) throw new PrazoMudou(quote2.productionDays);
+      }
       let customerId = sessionCustomerId;
       const isOwner = customerId !== null;
       if (isOwner) {
@@ -7801,8 +7909,8 @@ publicRoutes.post("/orders", h(async (req, res) => {
       for (const it of quote2.items) {
         await tx.run(
           `INSERT INTO order_items
-             (order_id, product_id, sku, name, quantity, unit_price, discount, total_price)
-           VALUES (?,?,?,?,?,?,?,?)`,
+             (order_id, product_id, sku, name, quantity, unit_price, discount, total_price, stock_taken)
+           VALUES (?,?,?,?,?,?,?,?,?)`,
           [
             id,
             it.productId,
@@ -7822,14 +7930,27 @@ publicRoutes.post("/orders", h(async (req, res) => {
             // Desconto por item: a loja desconta no rodapé do pedido, não na
             // linha. Zero explícito diz isso ao ERP, em vez de omitir.
             0,
-            it.lineTotal
+            it.lineTotal,
+            // Sob encomenda baixa só o que havia; o resto vai ser fabricado.
+            it.madeToOrder === true ? 0 : it.quantity
           ]
         );
-        const affected = await tx.run(
-          "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
-          [it.quantity, it.productId, it.quantity]
-        );
-        if (affected === 0) throw new Error("Estoque insuficiente para " + it.name);
+        const itemId = tx.lastId();
+        if (it.madeToOrder === true) {
+          const linha = await tx.one("SELECT stock FROM products WHERE id = ? FOR UPDATE", [it.productId]);
+          const saldo = Math.max(0, Number(linha?.stock) || 0);
+          const baixa = Math.min(saldo, it.quantity);
+          if (baixa > 0) {
+            await tx.run("UPDATE products SET stock = stock - ? WHERE id = ?", [baixa, it.productId]);
+          }
+          await tx.run("UPDATE order_items SET stock_taken = ? WHERE id = ?", [baixa, itemId]);
+        } else {
+          const affected = await tx.run(
+            "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+            [it.quantity, it.productId, it.quantity]
+          );
+          if (affected === 0) throw new Error("Estoque insuficiente para " + it.name);
+        }
       }
       if (quote2.couponCode !== null) {
         const usado = await tx.run(
@@ -7864,6 +7985,13 @@ publicRoutes.post("/orders", h(async (req, res) => {
   } catch (e) {
     if (e instanceof EmptyCart) {
       fail("A sua sacola est\xE1 vazia ou os itens n\xE3o est\xE3o mais dispon\xEDveis.", 422, "empty_cart");
+    }
+    if (e instanceof PrazoMudou) {
+      fail(
+        `O estoque de uma das pe\xE7as acabou de mudar: agora o pedido \xE9 feito sob encomenda, com at\xE9 ${e.dias} ${e.dias === 1 ? "dia \xFAtil" : "dias \xFAteis"} de fabrica\xE7\xE3o. Confira o novo prazo de entrega e finalize de novo.`,
+        409,
+        "production_changed"
+      );
     }
     console.error("[queops] falha ao gravar pedido:", e);
     fail("N\xE3o foi poss\xEDvel concluir o pedido. Confira o estoque e tente de novo.", 409, "order_failed");
@@ -8006,6 +8134,16 @@ var PIX_EXPIRA_MINUTOS = 30;
 var EmptyCart = class extends Error {
   static {
     __name(this, "EmptyCart");
+  }
+};
+var PrazoMudou = class extends Error {
+  static {
+    __name(this, "PrazoMudou");
+  }
+  dias;
+  constructor(dias) {
+    super("prazo de fabrica\xE7\xE3o mudou");
+    this.dias = dias;
   }
 };
 publicRoutes.post("/carts/abandoned", h(async (req, res) => {

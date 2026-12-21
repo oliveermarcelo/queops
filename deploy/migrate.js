@@ -382,7 +382,14 @@ var init_store = __esm({
        * uma atualização.
        */
       storeClosed: false,
-      closedMessage: ""
+      closedMessage: "",
+      /*
+       * Venda sob encomenda: produto com prazo de fabricação continua à venda sem
+       * saldo. Padrão DESLIGADA — uma atualização não pode fazer a loja começar a
+       * aceitar pedido de peça que não está pronta. Quem liga é a lojista, no dia
+       * em que o saldo do ERP passar a ser o de peças realmente prontas.
+       */
+      madeToOrder: false
     };
     DEFAULT_SHIPPING = {
       defaultPrice: 24.9,
