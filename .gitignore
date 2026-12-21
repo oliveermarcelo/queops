@@ -35,6 +35,8 @@ dist-subtest/
 queops-demo-hostinger/
 _to_delete/
 _transfer/
+# Arquivos que o Claude deixa para conferência (capturas, PDFs, patches).
+Claude outputs/
 
 # Imagens enviadas pelo painel. Conteúdo do cliente, não código: fica fora do
 # repositório e não pode ser apagado num deploy.

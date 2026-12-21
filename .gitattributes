@@ -1,0 +1,19 @@
+# Fim de linha: tudo que é texto entra no repositório com LF, em qualquer
+# máquina. O repositório já está assim; este arquivo só impede que um editor
+# ou um Git configurado diferente no Windows grave CRLF e transforme uma
+# mudança de uma linha num diff do arquivo inteiro.
+* text=auto eol=lf
+
+# Binários: nunca converter nem tentar mostrar diff.
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.webp  binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+
+# Pacote de produção: é gerado por `npm run empacotar`, não escrito à mão.
+# Fica fora das estatísticas de linguagem e recolhido nos diffs do GitHub.
+deploy/** linguist-generated=true
